@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for source in src/*.js scripts/*.cjs helpers/*.cjs; do node --check "$source"; done
+scratch="$(mktemp -d "$PWD/tests/fixture-XXXXXXXX")"
+trap 'rm -rf "$scratch"' EXIT
+cp tests/*-test.cjs tests/answers.fixture.md tests/test_sync.py "$scratch/"
+PYTHONPATH="$PWD/scripts" python3 tests/preview.py "$scratch/preview"
+for test in "$scratch"/*-test.cjs; do node "$test"; done
+PYTHONPATH="$scratch/preview" python3 "$scratch/test_sync.py"
+PYTHONPATH="$PWD/scripts" python3 tests/schedule.py

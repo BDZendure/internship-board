@@ -1,0 +1,197 @@
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+static NSMenu *addMenu(NSString *name) {
+    NSMenuItem *item = [NSApp.mainMenu addItemWithTitle:name action:NULL keyEquivalent:@""];
+    item.submenu = [[NSMenu alloc] initWithTitle:name];
+    return item.submenu;
+}
+
+static void addCommand(NSMenu *menu, NSString *title, SEL action, NSString *key) {
+    [menu addItemWithTitle:title action:action keyEquivalent:key];
+}
+
+static void installMenus(void) {
+    NSApp.mainMenu = [NSMenu new];
+    NSMenu *app = addMenu(@"Internships");
+    addCommand(app, @"About Internships", @selector(orderFrontStandardAboutPanel:), @"");
+    addCommand(app, @"Settings…", @selector(showSettings:), @",");
+    [app addItem:NSMenuItem.separatorItem];
+    addCommand(app, @"Hide Internships", @selector(hide:), @"h");
+    addCommand(app, @"Quit Internships", @selector(terminate:), @"q");
+    NSMenu *file = addMenu(@"File");
+    addCommand(file, @"Add Role…", @selector(newRole:), @"n");
+    addCommand(file, @"Edit Queue…", @selector(editQueue:), @"");
+    addCommand(file, @"Show Board in Finder", @selector(showBoard:), @"");
+    [file addItem:NSMenuItem.separatorItem];
+    addCommand(file, @"Close Window", @selector(performClose:), @"w");
+    NSMenu *edit = addMenu(@"Edit");
+    addCommand(edit, @"Undo", @selector(undo:), @"z");
+    addCommand(edit, @"Redo", @selector(redo:), @"Z");
+    [edit addItem:NSMenuItem.separatorItem];
+    addCommand(edit, @"Cut", @selector(cut:), @"x");
+    addCommand(edit, @"Copy", @selector(copy:), @"c");
+    addCommand(edit, @"Paste", @selector(paste:), @"v");
+    addCommand(edit, @"Select All", @selector(selectAll:), @"a");
+    addCommand(edit, @"Find Roles", @selector(searchRoles:), @"f");
+    NSMenu *view = addMenu(@"View");
+    addCommand(view, @"Reload Board", @selector(reloadBoard:), @"r");
+    addCommand(view, @"Actual Size", @selector(resetZoom:), @"0");
+    addCommand(view, @"Zoom In", @selector(zoomIn:), @"=");
+    addCommand(view, @"Zoom Out", @selector(zoomOut:), @"-");
+    NSMenu *window = addMenu(@"Window");
+    NSApp.windowsMenu = window;
+    addCommand(window, @"Minimize", @selector(performMiniaturize:), @"m");
+    addCommand(window, @"Zoom", @selector(performZoom:), @"");
+    NSMenu *help = addMenu(@"Help");
+    addCommand(help, @"Keyboard Shortcuts and Data", @selector(showHelp:), @"/");
+}
+
+@interface BoardApp : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+@property(nonatomic, strong) NSWindow *window;
+@property(nonatomic, strong) WKWebView *web;
+@property(nonatomic, copy) NSURL *board;
+@end
+
+@implementation BoardApp
+- (void)alert:(NSString *)title detail:(NSString *)detail {
+    NSAlert *a = [NSAlert new];
+    a.messageText = title;
+    a.informativeText = detail;
+    [a addButtonWithTitle:@"OK"];
+    [a runModal];
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return YES; }
+- (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)app { return YES; }
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    installMenus();
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSURL *original = [NSURL fileURLWithPath:[bundle objectForInfoDictionaryKey:@"BoardPath"]];
+    NSURL *adjacent = [bundle.bundleURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Internships.html"];
+    self.board = [NSFileManager.defaultManager isReadableFileAtPath:original.path] ? original : adjacent;
+    if (![NSFileManager.defaultManager isReadableFileAtPath:self.board.path]) {
+        [self alert:@"The internship board is unavailable" detail:@"Keep Internships.html and its Application materials folder in the original outputs folder or beside this app. Then reopen Internships."];
+        [NSApp terminate:nil];
+        return;
+    }
+    NSRect screen = NSScreen.mainScreen.visibleFrame;
+    NSRect frame = NSMakeRect(0, 0, MIN(1370, screen.size.width-50), MIN(860, screen.size.height-90));
+    self.window = [[NSWindow alloc] initWithContentRect:frame
+                                      styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable
+                                      backing:NSBackingStoreBuffered defer:NO];
+    self.window.title = @"Internships";
+    self.window.releasedWhenClosed = NO;
+    self.window.contentMinSize = NSMakeSize(375, 440);
+    self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    [self.window center];
+    [self.window setFrameAutosaveName:@"Board"];
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
+    WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
+    [config.userContentController addUserScript:script];
+    self.web = [[WKWebView alloc] initWithFrame:frame configuration:config];
+    self.web.navigationDelegate = self;
+    self.web.UIDelegate = self;
+    self.web.allowsBackForwardNavigationGestures = NO;
+    self.window.contentView = self.web;
+    [self.window makeKeyAndOrderFront:nil];
+    [self.window makeFirstResponder:self.web];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self loadBoard];
+}
+- (void)loadBoard {
+    [self.web loadFileURL:self.board allowingReadAccessToURL:self.board.URLByDeletingLastPathComponent];
+}
+- (void)performBoardAction:(NSString *)script {
+    [self.web evaluateJavaScript:[@"if(!document.querySelector('dialog[open]')) " stringByAppendingString:script] completionHandler:nil];
+}
+- (void)reloadBoard:(id)sender {
+    [self.web evaluateJavaScript:@"!document.querySelector('dialog[open]')" completionHandler:^(id ok, NSError *err) {
+        if(err || [ok boolValue]) [self loadBoard];
+        else NSBeep();
+    }];
+}
+- (void)showSettings:(id)sender { [self performBoardAction:@"document.getElementById('settings').click()"]; }
+- (void)showHelp:(id)sender { [self performBoardAction:@"document.getElementById('help').click()"]; }
+- (void)newRole:(id)sender { [self performBoardAction:@"document.getElementById('add').click()"]; }
+- (void)editQueue:(id)sender { [self performBoardAction:@"document.getElementById('queue').click()"]; }
+- (void)searchRoles:(id)sender { [self performBoardAction:@"document.getElementById('search').focus()"]; }
+- (void)showBoard:(id)sender { [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[self.board]]; }
+- (void)resetZoom:(id)sender { self.web.pageZoom = 1; }
+- (void)zoomIn:(id)sender { self.web.pageZoom = MIN(1.8,self.web.pageZoom + 0.1); }
+- (void)zoomOut:(id)sender { self.web.pageZoom = MAX(0.7,self.web.pageZoom - 0.1); }
+
+// Only the local board can navigate inside this app. Employer sites open in the default browser.
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+ decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL *url = action.request.URL;
+    if (url.isFileURL && action.targetFrame.isMainFrame && [url.path isEqualToString:self.board.path]) {
+        decisionHandler(WKNavigationActionPolicyAllow);
+    } else if (action.shouldPerformDownload && [url.scheme isEqualToString:@"blob"] && action.sourceFrame.isMainFrame) {
+        decisionHandler(WKNavigationActionPolicyDownload);
+    } else {
+        decisionHandler(WKNavigationActionPolicyCancel);
+        if (action.navigationType == WKNavigationTypeLinkActivated && [url.scheme isEqualToString:@"https"] && url.host.length)
+            [NSWorkspace.sharedWorkspace openURL:url];
+    }
+}
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if(error.code != NSURLErrorCancelled && !webView.URL) [self alert:@"Could not load Internships" detail:error.localizedDescription];
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView { [self loadBoard]; }
+
+- (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+ initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))done {
+    NSOpenPanel *panel = NSOpenPanel.openPanel;
+    panel.allowsMultipleSelection = NO;
+    panel.canChooseDirectories = NO;
+    panel.allowedContentTypes = @[UTTypePDF,UTTypeJSON];
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result){
+        done(result == NSModalResponseOK ? panel.URLs : nil);
+    }];
+}
+- (void)webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message
+ initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))done {
+    NSAlert *a = [NSAlert new]; a.messageText = message;
+    [a addButtonWithTitle:@"Continue"];[a addButtonWithTitle:@"Cancel"];
+    [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result){done(result == NSAlertFirstButtonReturn);}];
+}
+- (void)webView:(WKWebView *)webView navigationAction:(WKNavigationAction *)action didBecomeDownload:(WKDownload *)download {
+    download.delegate = self;
+}
+- (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response
+ suggestedFilename:(NSString *)name completionHandler:(void (^)(NSURL *))done {
+    NSArray *extensions = @[@"pdf",@"md",@"json"];
+    if (![extensions containsObject:name.pathExtension.lowercaseString] || ![name.lastPathComponent isEqual:name] || [name hasPrefix:@"."]) {
+        done(nil); [self alert:@"Could not save the file" detail:@"Use a PDF, Markdown or JSON filename."];return;
+    }
+#if SAMPLE_BOARD
+    NSURL *dir = self.board.URLByDeletingLastPathComponent;
+#else
+    NSURL *dir = [NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+#endif
+    NSURL *target = [dir URLByAppendingPathComponent:name];
+    for(int n=1; [NSFileManager.defaultManager fileExistsAtPath:target.path]; n++) {
+        NSString *unique = [NSString stringWithFormat:@"%@ (%d).%@",name.stringByDeletingPathExtension,n,name.pathExtension];
+        target = [dir URLByAppendingPathComponent:unique];
+    }
+    done(target);
+}
+- (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(NSData *)data {
+    [self alert:@"Your file could not be saved to Downloads" detail:error.localizedDescription];
+}
+@end
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        NSApplication *application = NSApplication.sharedApplication;
+        BoardApp *delegate = [BoardApp new];
+        application.delegate = delegate;
+        [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [application run];
+    }
+    return 0;
+}

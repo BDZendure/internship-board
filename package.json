@@ -1,0 +1,16 @@
+{
+  "name": "internship-board",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local internship tracker for macOS and the browser",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "build:mac": "python3 scripts/build.py --mac",
+    "test": "bash tests/check.sh"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^26.1.0"
+  }
+}

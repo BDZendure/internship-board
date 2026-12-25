@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Internship board · Summer 2027</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div><h1>Internship board</h1><p>Summer 2027 · U.S. undergraduate</p></div></div>
+  <div class="bar">
+    <label class="search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off" placeholder="Search roles…" aria-label="Search roles"><kbd>/</kbd></label>
+    <div class="filters">
+      <select id="day" aria-label="Filter by first seen date"><option value="">All days</option></select>
+      <select id="tier" aria-label="Filter by priority"><option value="">All priorities</option><option value="0">High priority</option><option value="1">Medium priority</option><option value="2">Maybe</option></select>
+    </div>
+    <div class="toolbar">
+      <button id="queue" aria-label="Browser queue" title="Choose roles and save a queue"><i data-icon="bolt"></i><span>Edit queue</span></button>
+      <button id="undo" title="Undo last change (⌘Z)" aria-label="Undo last change"><i data-icon="undo"></i></button>
+      <button id="help" title="Keyboard shortcuts and data" aria-label="Keyboard shortcuts and data"><i data-icon="keys"></i></button>
+      <button id="settings" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
+      <button id="add" class="solid"><i data-icon="plus"></i>Add role</button>
+    </div>
+  </div>
+</header>
+<div id="warning" role="alert" hidden></div>
+<main id="lanes" data-mobile="inbox">
+  <section id="applied" class="lane side" data-lane="4" aria-label="Queue">
+    <div class="lanehead">
+      <button class="heading" id="queueTab" data-view="4" aria-pressed="true"><i data-icon="bolt"></i>Queue <span class="count"></span></button>
+      <button class="heading" id="appliedTab" data-view="2" aria-pressed="false"><i data-icon="approved"></i>Applied <span class="count"></span></button>
+    </div>
+    <div class="cards"></div>
+  </section>
+  <section id="inbox" class="lane center" data-lane="0" aria-label="Unreviewed">
+    <div class="lanehead">
+      <button class="heading" id="unreviewedTab" data-view="0" aria-pressed="true"><i data-icon="inbox"></i>Unreviewed <span class="count"></span></button>
+      <button class="heading" id="savedTab" data-view="1" aria-pressed="false"><i data-icon="save"></i>Saved <span class="count"></span></button>
+      <div class="step"><button class="quiet" id="prev" title="Previous role (K)" aria-label="Previous role"><i data-icon="down"></i></button><button class="quiet" id="next" title="Next role (J)" aria-label="Next role"><i data-icon="down"></i></button></div>
+    </div>
+    <div class="cards"></div>
+  </section>
+  <section id="dismissed" class="lane side" data-lane="3" aria-label="Dismissed">
+    <div class="lanehead"><button class="heading" data-view="3"><i data-icon="rejected"></i>Dismissed <span class="count"></span></button></div>
+    <div class="cards"></div>
+  </section>
+  <div class="divider" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize • Double-click to reset widths"></div>
+  <div class="divider" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize • Double-click to reset widths"></div>
+</main>
+<footer>
+  <div id="storage"><i data-icon="check"></i>Saved in this browser</div>
+  <div class="hints"><span><kbd>J</kbd><kbd>K</kbd> Navigate</span><span><kbd>←</kbd> <span id="leftHint"></span></span><span><kbd>↓</kbd> <span id="saveHint">Save</span></span><span><kbd>→</kbd> <span id="rightHint"></span></span><span id="gptHint"><kbd>G</kbd> Queue</span></div>
+  <button class="quiet" id="listlink" title="Daily listings and ranking"><span id="scan"></span><i data-icon="down"></i></button>
+</footer>
+<div class="toast" hidden id="toast"><span id="message" role="status"></span><button id="revert">Undo</button></div>
+<div class="actionTip" role="status" aria-live="polite" id="tip" hidden></div>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="modalTop"><h2 id="modalTitle"></h2><button id="close" class="quiet" aria-label="Close"><i data-icon="x"></i></button></div><div id="content"></div></dialog>
+<!-- DATA -->
+<script src="Application%20materials/Library.js"></script>
+<script>/*APP*/</script>
+</body></html>

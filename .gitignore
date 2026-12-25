@@ -1,0 +1,31 @@
+# Each working copy owns one private board and app bundle.
+/outputs/
+/macos/build/
+*.app/
+*.iconset/
+*.icns
+*.pem
+*.key
+*.pdf
+*.p12
+*.pfx
+.env
+.env.*
+Application materials/
+Library.js
+Queue-status.js
+Internships.html
+Internships-*.json
+Internship board *.json
+internships-*.json
+Answers.md
+My answers.md
+Resume.*
+*.log
+.DS_Store
+__pycache__/
+*.py[cod]
+node_modules/
+/tests/preview/
+/tests/*-sandbox-*/
+/tests/fixture-*/

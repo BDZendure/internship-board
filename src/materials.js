@@ -1,0 +1,257 @@
+// Only the local settings dialog and an explicitly enabled queue need these materials.
+const starter=window.boardStarter||{};
+delete window.boardStarter;
+const libraryKey='internship-materials-'+feed.boardId;
+const pdfLimit=10*1024*1024;
+const answerLimit=1000000;
+const wordCount=s=>s.trim()?s.trim().split(/\s+/u).length:0;
+const countText=(n,s)=>n+' '+s+(n===1?'':'s');
+function parseAnswers(text,source=''){
+  let company=source.trim(),question='',lines=[],rows=[];
+  function flush(){
+    if(!question)return;
+    const answer=lines.join('\n').trim().replace(/^(?:a|answer)\s*:\s*/i,'').trim();
+    if(!answer)throw Error('Add an answer for “'+question.slice(0,60)+'”.');
+    rows.push({source:company,question,answer});question='';lines=[]
+  }
+  for(const raw of text.replace(/\r\n?/g,'\n').split('\n')){
+    const line=raw.trim();
+    if(/^#\s+/.test(line)){flush();company=line.slice(1).trim();if(company==='General')company='';continue}
+    const match=line.match(/^(?:#{2,6}\s+|q(?:uestion)?\s*:\s*)(.+)|^\d+[.)]\s+(.+\?)\s*$/i);
+    if(match){
+      flush();
+      question=(match[1]||match[2]).replace(/^\d+[.)]\s+/,'').trim();
+    }else if(question)lines.push(raw.trimEnd());
+    else if(line)throw Error('Start each question with ### or Q: and put the answer on the next line.')
+  }
+  flush();
+  if(!rows.length)throw Error('Paste at least one question and answer.');
+  return rows
+}
+function answerText(rows){
+  return rows.map(({source,question,answer})=>'# '+(source||'General')+'\n\n### '+question+'\n\n'+answer).join('\n\n')+'\n'
+}
+const startLibrary=()=>({revision:0,resume:null,answers:starter.initial?parseAnswers(starter.initial):[]});
+function openLibrary(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(libraryKey,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('private');
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>resolve(req.result)
+  })
+}
+async function libraryTransaction(change){
+  const db=await openLibrary();
+  try{
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction('private',change?'readwrite':'readonly'),store=tx.objectStore('private');
+      let result,problem;
+      const req=store.get('current');
+      req.onsuccess=()=>{
+        try{
+          const old=req.result||startLibrary();
+          if(!change){result=old;return}
+          if(change.revision!==old.revision)throw Error('Settings changed in another tab. Reopen Settings to load the new version.');
+          if(answerText(change.answers).length>answerLimit)throw Error('Answer library is too large. Shorten your import.');
+          result={...change,revision:old.revision+1};
+          store.put(result,'current')
+        }catch(error){problem=error;tx.abort()}
+      };
+      tx.oncomplete=()=>resolve(result);
+      tx.onabort=()=>reject(problem||Error('Could not save. Check available browser storage and try again.'))
+    })
+  }finally{db.close()}
+}
+function getBytes(blob){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(new Uint8Array(reader.result));
+    reader.onerror=()=>reject(Error('Could not read this file. Choose it again.'));
+    reader.readAsArrayBuffer(blob)
+  })
+}
+function toBase64(bytes){
+  let data='';
+  for(let i=0;i<bytes.length;i+=16384)data+=String.fromCharCode(...bytes.subarray(i,i+16384));
+  return btoa(data)
+}
+function fromBase64(str){return Uint8Array.from(atob(str),x=>x.charCodeAt(0))}
+function saveFile(blob,name){
+  const a=item(null,'a');a.download=name;a.href=URL.createObjectURL(blob);
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+}
+async function protectMaterials(data,lib){
+  if(!starter.publicKey||!crypto.subtle)throw Error('Open the original board with the Application materials folder beside it.');
+  const snapshot={answers:lib.answers,resume:lib.resume?.pdf||null};
+  const enc=new TextEncoder(),iv=crypto.getRandomValues(new Uint8Array(12));
+  const pair=await crypto.subtle.importKey('spki',fromBase64(starter.publicKey),{name:'RSA-OAEP',hash:'SHA-256'},false,['wrapKey']);
+  const aes=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
+  const wrapped=await crypto.subtle.wrapKey('raw',aes,pair,'RSA-OAEP');
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(JSON.stringify(data))},aes,enc.encode(JSON.stringify(snapshot)));
+  return {key:toBase64(new Uint8Array(wrapped)),iv:toBase64(iv),body:toBase64(new Uint8Array(cipher))}
+}
+async function settings(){
+  const base=popup('Settings');modal.classList.add('preferences');
+  const busy=item(base,'p','muted','Loading your materials…');
+  let lib;
+  try{lib=await libraryTransaction()}catch{
+    busy.textContent='Local storage is unavailable. Reopen the board with local data enabled.';return
+  }
+  if(!modal.open||!base.contains(busy))return;
+  let query='',saving=false,scroll=0;
+  function reset(title){
+    canLeave=null;base.replaceChildren();modal.scrollTop=0;$('modalTitle').textContent=title
+  }
+  function errorLine(){
+    const message=item(base,'div','prefError');message.setAttribute('role','alert');return message
+  }
+  async function commit(change,feedback,message){
+    if(saving)return;
+    saving=true;
+    const buttons=[...modal.querySelectorAll('button:not(:disabled)')];
+    for(const b of buttons)b.disabled=true;
+    const oldGuard=canLeave;canLeave=()=>false;
+    try{
+      lib=await libraryTransaction({...lib,...change});
+      home(message)
+    }catch(e){canLeave=oldGuard;feedback.textContent=e.message}
+    finally{saving=false;for(const b of buttons)b.disabled=false}
+  }
+  function field(title,value='',rows=0){
+    const wrap=item(base,'label','prefField'),titleText=item(wrap,'strong','',title);
+    const input=item(wrap,rows?'textarea':'input');input.value=value;
+    if(rows)input.rows=rows;
+    input.autocomplete='off';input.setAttribute('aria-label',title);
+    return input
+  }
+  function home(message=''){
+    reset('Settings');
+    const row=item(base,'div','prefHeading');item(row,'h3','','Résumé');
+    const pdf=lib.resume;
+    const file=item(base,'div','resumeBox');file.append(icon('document'));
+    const desc=item(file,'div','fileDesc');
+    item(desc,'strong','',pdf?pdf.name:'Drop your résumé here');
+    item(desc,'span','muted',pdf?Math.max(1,Math.round(pdf.size/1024))+' KB · '+savedHere:'PDF up to 10 MB');
+    const fileInput=item(file,'input');fileInput.type='file';fileInput.accept='.pdf,application/pdf';fileInput.hidden=true;fileInput.setAttribute('aria-label','Résumé PDF');
+    if(pdf){
+      button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download résumé');
+      button(file,'',()=>{if(confirm('Remove this résumé from Settings? Earlier queue downloads stay unchanged.'))commit({resume:null},err,'Résumé removed.')},'x','quiet','Remove résumé')
+    }
+    const choose=button(file,pdf?'Replace':'Choose PDF',()=>fileInput.click(),null,'solid');
+    const err=errorLine();
+    async function addFile(candidate){
+      if(!candidate||saving)return;
+      err.textContent='';
+      if(!/\.pdf$/i.test(candidate.name)||!candidate.size||candidate.size>pdfLimit){
+        err.textContent='Choose a nonempty PDF up to 10 MB.';return
+      }
+      choose.disabled=true;choose.textContent='Reading…';
+      try{
+        const bytes=await getBytes(candidate);
+        if(!base.contains(file)||!modal.open)return;
+        if(!String.fromCharCode(...bytes.subarray(0,5)).startsWith('%PDF-'))throw Error('That file does not appear to be a PDF.');
+        await commit({resume:{name:candidate.name,size:bytes.length,pdf:toBase64(bytes)}},err,'Résumé saved.')
+      }catch(error){err.textContent=error.message}
+      finally{fileInput.value='';choose.disabled=false;choose.textContent=pdf?'Replace':'Choose PDF'}
+    }
+    fileInput.onchange=()=>addFile(fileInput.files[0]);
+    file.ondragover=e=>{e.preventDefault();file.classList.add('over')};
+    file.ondragleave=()=>file.classList.remove('over');
+    file.ondrop=e=>{
+      e.preventDefault();file.classList.remove('over');
+      if(e.dataTransfer.files.length!==1){err.textContent='Drop one résumé PDF at a time.';return}
+      addFile(e.dataTransfer.files[0])
+    };
+    const heading=item(base,'div','prefHeading');
+    item(heading,'h3','','Prompts & answers');item(heading,'span','prefNumber',String(lib.answers.length));
+    button(heading,'Paste set',()=>importSet());
+    button(heading,'Add answer',()=>edit(), 'plus','primary');
+    const search=item(base,'label','prefSearch');search.append(icon('search'));
+    const input=item(search,'input');input.type='search';input.value=query;
+    input.placeholder='Search questions, answers or companies';input.spellcheck=false;input.setAttribute('aria-label','Search saved answers');
+    const list=item(base,'div','answerList');
+    function draw(){
+      list.replaceChildren();
+      const words=query.toLowerCase().trim().split(/\s+/);
+      lib.answers.forEach((entry,i)=>{
+        const text=[entry.source,entry.question,entry.answer].join(' ').toLowerCase();
+        if(!words.every(w=>text.includes(w)))return;
+        const row=button(list,'',()=>{scroll=list.scrollTop;edit(i)},null,'answerRow');
+        const label=item(row,'span','answerTitle');
+        item(label,'span','answerQuestion',entry.question);
+        item(label,'small','muted',(entry.source||'General')+' · '+countText(wordCount(entry.answer),'word'));
+        row.append(icon('edit'))
+      });
+      if(!list.childElementCount)item(list,'div','prefEmpty',lib.answers.length?'No matching answers.':'Add one response or paste a set of questions and answers.')
+    }
+    input.oninput=()=>{query=input.value;scroll=0;draw()};draw();list.scrollTop=scroll;
+    const end=item(base,'div','prefBottom');
+    const info=item(end,'div');
+    const notice=item(info,'div','prefNotice',message);notice.setAttribute('role','status');
+    item(info,'div','muted',savedHere+'. Include in a queue only when you choose.');
+    button(end,'Transfer board',()=>{reset('Transfer board');transferScreen(base,lib,()=>home())},'swap','quiet');
+    const exportBtn=button(end,'Export answers',()=>saveFile(new Blob([answerText(lib.answers)],{type:'text/markdown;charset=utf-8'}),'My answers.md'),'download','quiet');
+    exportBtn.disabled=!lib.answers.length
+  }
+  function edit(index){
+    const entry=lib.answers[index]||{question:'',answer:'',source:''},existing=index!==undefined;
+    reset(existing?'Edit answer':'Add answer');
+    const source=field('Company (optional)',entry.source);source.placeholder='e.g. Meta';
+    const question=field('Question',entry.question,3);question.placeholder='Paste the application question here.';
+    const answer=field('Your answer',entry.answer,10);answer.placeholder='Use your own words. Keep examples and paragraph breaks.';
+    const tally=item(base,'div','prefTally muted');
+    function count(){tally.textContent=countText(wordCount(answer.value),'word')+' · '+countText([...answer.value].length,'character')}
+    answer.oninput=count;count();
+    canLeave=()=>[question.value,answer.value,source.value].every((v,i)=>v===[entry.question,entry.answer,entry.source][i])||confirm('Discard your unsaved edits?');
+    const err=errorLine(),bar=item(base,'div','buttons prefActions');
+    if(existing)button(bar,'Delete',()=>{
+      if(confirm('Delete this saved answer from the local library?'))commit({answers:lib.answers.filter((_,i)=>i!==index)},err,'Answer deleted.')
+    },null,'quiet removeAnswer');
+    if(existing)button(bar,'Copy answer',async()=>{
+      try{await navigator.clipboard.writeText(answer.value);tally.textContent='Answer copied.'}
+      catch{answer.focus();answer.select();tally.textContent='Press ⌘C to copy the selection.'}
+    },'copy','quiet');
+    button(bar,'Cancel',()=>{if(canLeave())home()},null,'pushEnd');
+    button(bar,'Save answer',()=>{
+      const row={source:source.value.trim(),question:question.value.trim().replace(/\s*\n\s*/g,' '),answer:answer.value.trim()};
+      if(!row.question||!row.answer){err.textContent='Enter a question and an answer.';return}
+      if(lib.answers.some((v,i)=>i!==index&&identical(v,row))){err.textContent='You already saved this answer.';return}
+      const answers=lib.answers.slice();
+      if(existing)answers[index]=row;else{answers.unshift(row);query='';scroll=0}
+      commit({answers},err,'Answer saved.')
+    },null,'primary');
+    if(!existing)question.focus()
+  }
+  function identical(a,b){
+    return a.question.toLowerCase()===b.question.toLowerCase()&&a.answer===b.answer&&a.source.toLowerCase()===b.source.toLowerCase()
+  }
+  function importSet(){
+    reset('Paste a set');
+    item(base,'p','','Start each question with ### or Q: on its own line. Paste your full answer underneath. Numbered Markdown headings work too.');
+    const source=field('Company (optional)');source.placeholder='e.g. Meta';
+    const raw=field('Questions and answers','',10);raw.placeholder='### 1. What did you build?\n\nI built…\n\n### 2. How did you test it?\n\nI used…';
+    const note=item(base,'div','prefTally muted');note.setAttribute('aria-live','polite');
+    const err=errorLine();
+    const bar=item(base,'div','buttons prefActions');
+    canLeave=()=>!raw.value.trim()||confirm('Discard this unsaved set?');
+    button(bar,'Cancel',()=>{if(canLeave())home()},null,'pushEnd');
+    let unique=[];
+    const save=button(bar,'Import answers',()=>{
+      if(!unique.length)return;
+      query='';scroll=0;commit({answers:unique.concat(lib.answers)},err,countText(unique.length,'answer')+' added.')
+    },null,'primary');
+    function check(){
+      save.disabled=true;unique=[];err.textContent='';note.textContent='';
+      if(!raw.value.trim())return;
+      try{
+        const rows=parseAnswers(raw.value,source.value);
+        for(const row of rows)if(!unique.some(v=>identical(v,row))&&!lib.answers.some(v=>identical(v,row)))unique.push(row);
+        note.textContent=countText(unique.length,'new answer')+' · '+(rows.length-unique.length)+' duplicates skipped';
+        save.disabled=!unique.length
+      }catch(e){err.textContent=e.message}
+    }
+    raw.oninput=source.oninput=check;check();raw.focus()
+  }
+  home()
+}
+$('settings').onclick=settings;

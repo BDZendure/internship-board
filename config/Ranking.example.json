@@ -1,0 +1,24 @@
+{
+  "high": [
+    "Adobe", "Airbnb", "Amazon", "Amazon Web Services", "AMD", "Apple", "Atlassian",
+    "AWS", "Bloomberg", "Broadcom", "ByteDance", "Cisco", "Cloudflare", "Coinbase",
+    "Databricks", "Datadog", "Discord", "DoorDash", "Dropbox", "Figma", "Google",
+    "Google DeepMind", "IBM", "Intel", "LinkedIn", "Lyft", "Meta", "Microsoft",
+    "Netflix", "NVIDIA", "OpenAI", "Oracle", "Palantir", "Pinterest", "Qualcomm",
+    "Reddit", "Salesforce", "Shopify", "Snap", "Snowflake", "Spotify", "Stripe",
+    "Tesla", "TikTok", "TikTok USDS Joint Venture", "Uber", "Waymo", "Anthropic", "Scale AI"
+  ],
+  "quant": [
+    "Akuna Capital", "Citadel", "Citadel Securities", "D. E. Shaw", "DRW", "Five Rings",
+    "Hudson River Trading", "IMC Trading", "Jane Street", "Jump Trading", "Optiver",
+    "Point72", "SIG", "Susquehanna", "Tower Research Capital", "Two Sigma", "Virtu Financial"
+  ],
+  "medium": [
+    "Affirm", "Akamai", "Appian", "Autodesk", "Box", "Capital One", "Chime",
+    "CrowdStrike", "DocuSign", "Epic", "Expedia Group", "GitHub", "Goldman Sachs",
+    "HubSpot", "Intuit", "JPMorgan Chase", "MongoDB", "Okta", "PayPal", "Ramp",
+    "SAP", "ServiceNow", "SoFi", "Twilio", "Visa", "Workday", "Zoom"
+  ],
+  "maybe": ["Samsung Research America"],
+  "exclude": ["McDonald's"]
+}
