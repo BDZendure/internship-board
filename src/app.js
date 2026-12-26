@@ -4,7 +4,10 @@ const macApp=window.internshipsMac===true;
 const savedHere=macApp?'Saved on this Mac':'Saved in this browser';
 if(macApp)$('storage').lastChild.textContent=savedHere;
 const icons={
-  settings:'M10 2h4l.55 2.42 2.06.86 2.1-1.33 2.82 2.83-1.32 2.1.85 2.06L23 11.5v1l-1.94.56-.85 2.06 1.32 2.1-2.82 2.83-2.1-1.33-2.06.86L14 22h-4l-.55-2.42-2.06-.86-2.1 1.33-2.82-2.83 1.32-2.1-.85-2.06L1 12.5v-1l1.94-.56.85-2.06-1.32-2.1 2.82-2.83 2.1 1.33 2.06-.86Z M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0',
+  person:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2Z',
+  gear:'M10 2h4l.55 2.42 2.06.86 2.1-1.33 2.82 2.83-1.32 2.1.85 2.06L23 11.5v1l-1.94.56-.85 2.06 1.32 2.1-2.82 2.83-2.1-1.33-2.06.86L14 22h-4l-.55-2.42-2.06-.86-2.1 1.33-2.82-2.83 1.32-2.1-.85-2.06L1 12.5v-1l1.94-.56.85-2.06-1.32-2.1 2.82-2.83 2.1 1.33 2.06-.86Z M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0',
+  lock:'M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  files:'M8 2h8l5 5v10a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z M15 2v6h6 M10.5 11h7m-7 3h5 M3 6v14a2 2 0 0 0 2 2h12',
   document:'M5 2h9l5 5v15H5Z M14 2v6h5 M8 12h8m-8 4h6',
   download:'M12 3v12m-5-5 5 5 5-5 M4 15v6h16v-6',
   approved:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7.5 12l3 3 6-6',
@@ -56,7 +59,7 @@ function link(parent,txt,value,cls=''){
 const QUEUE=4;
 const isApplication=n=>n===2||n===QUEUE;
 const lanes=['Unreviewed','Saved','Applied','Dismissed','Queue'],tiers=['High','Medium','Maybe'];
-const taskNames={draft:'Queued',blocked:'Needs input',review:'Ready to review',confirmed:'Submission confirmed'};
+const taskNames={draft:'Queued',preparing:'Preparing',blocked:'Needs input',review:'Ready to review',confirmed:'Submission confirmed'};
 const feed=JSON.parse($('listings').textContent), reports=JSON.parse($('reports').textContent);
 const key='internship-board-v2',oldKey='internships-2027-decisions-1';
 const timestamp=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -97,9 +100,16 @@ function read(){
 let state=read(), chosen=state.selected, undoStack=[], timer, pending=null, drag=null;
 let appliedView=QUEUE;
 const cardFor=id=>state.cards[id]||{};
+/*BRIDGE*/
 function persist(){
   state.selected=chosen;
-  try{localStorage.setItem(key,JSON.stringify(state))}catch{warn('Could not save changes locally. Keep this window open and export a backup from Settings.')}
+  const payload=mirror?queueData():null;
+  try{localStorage.setItem(key,JSON.stringify(state))}
+  catch{
+    syncMirror('');
+    warn('Could not save changes locally. Keep this window open and export a backup from Settings.');return
+  }
+  syncMirror(payload)
 }
 const all=()=>{
   const customLinks=new Set(state.custom.map(j=>cleanUrl(cardFor(j.id).edit?.url||j.url).split('#')[0]));
@@ -109,11 +119,15 @@ const current=()=>all().find(j=>j.id===chosen);
 function applyReports(records){
   const updated=[];
   for(const [id,st] of Object.entries(state.cards)){
-    const task=st.task;
-    if(!task||st.lane!==QUEUE||task.state==='confirmed')continue;
-    const r=records[task.id];
+    if(st.lane!==QUEUE||st.task?.state==='confirmed')continue;
+    const taskId=st.task?.id||st.queueId;
+    if(!taskId||!Object.hasOwn(records,taskId))continue;
+    const task=st.task||{id:taskId,target:'desktop',mode:'review'};
+    const r=records[taskId];
     if(!r||!Number.isSafeInteger(r.sequence)||r.sequence<=(task.sequence||0)||
-       !['blocked','review','confirmed'].includes(r.state)||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))continue;
+       !['preparing','blocked','review','confirmed'].includes(r.state)||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))continue;
+    st.task=task;delete st.queueId;
+    task.step=r.step;task.blocker=r.blocker;
     task.sequence=r.sequence;task.state=r.state;st.changed=Date.now();
     if(r.state==='confirmed'){st.lane=2;st.applied=r.date}
     updated.push(id)
@@ -136,6 +150,7 @@ function undo(){
   const {id,prior,exists,selected}=previous;
   if(!exists&&!feed.jobs.some(j=>j.id===id))state.custom=state.custom.filter(j=>j.id!==id);
   const newNotes=cardFor(id).notes;
+  if(prior.lane===QUEUE&&!prior.task)delete prior.queueId;
   state.cards[id]=prior;if(newNotes!=null)state.cards[id].notes=newNotes;
   setInbox(previous.inboxView);setApplications(previous.appliedView);chosen=selected;matchView(current());refresh();focusCard();flash('Last board change undone')
 }
@@ -155,7 +170,7 @@ function move(id,to,{checked=false,ontoTab=false}={}){
   if(s.task&&j.lane===QUEUE&&to!==2&&!checked){
     popup('Remove from Queue?');
     showTaskTitle(j);
-    item(content,'p','','This stops progress tracking here. Save the updated queue before asking ChatGPT to start. Stop any active task in the chat first.');
+    item(content,'p','','This stops progress tracking here. Stop any active task in the chat first.');
     const tail=item(content,'div','buttons alignEnd');
     button(tail,'Keep in Queue',()=>modal.close());
     button(tail,'Move to '+lanes[to],()=>{modal.close();move(id,to,{checked:true,ontoTab})},null,'primary');return
@@ -165,7 +180,7 @@ function move(id,to,{checked=false,ontoTab=false}={}){
   snapshot(id);
   const st=state.cards[id]={...s,lane:to,changed:Date.now()};
   if(to===2)st.applied=timestamp();else delete st.applied;
-  delete st.task;
+  delete st.task;delete st.queueId;
   if(ontoTab||(j.lane===QUEUE&&to===2)){
     // Keep the working tabs open, including after the last queued role.
     if(chosen===id)chosen=next?.id||null
@@ -176,7 +191,7 @@ function move(id,to,{checked=false,ontoTab=false}={}){
     chosen=id;matchView(current())
   }
   refresh(id);focusCard();
-  const note=to===QUEUE?' · Save the batch with Edit queue':s.task?' · Re-save the queue before starting another batch':'';
+  const note=localQueue?'':to===QUEUE?' · Save the batch with Edit queue':s.task?' · Re-save the queue before starting another batch':'';
   flash(j.company+' moved to '+lanes[to]+note,true)
 }
 const areas=[$('applied'),$('inbox'),$('dismissed')];
@@ -434,7 +449,7 @@ window.addEventListener('resize',()=>{
     isSinglePane=narrow();
     const buttons=document.querySelector('.ticket.chosen .moveButtons');
     if(buttons&&current())drawMoveButtons(buttons,current());
-    if(modal.open&&$('modalTitle').textContent==='Keyboard shortcuts')keyboardHelp()
+    if(modal.open&&$('shortcutsTab')?.getAttribute('aria-pressed')==='true')keyboardHelp()
   }
 });
 function syncMobile(){
@@ -443,7 +458,8 @@ function syncMobile(){
   $('lanes').dataset.mobile=mobile;
   for(const b of controls){
     const n=Number(b.dataset.view);
-    b.title=!narrow()&&b.closest('.lane')!==order[1]?'Move '+lanes[n]+' to the center':'Show '+lanes[n];
+    const pane=b.closest('.lane');
+    b.title=!narrow()&&pane!==order[1]&&Number(pane.dataset.lane)===n?'Move '+lanes[n]+' to the center':'Show '+lanes[n];
     if(narrow())b.setAttribute('aria-pressed',String(n===(mobile==='inbox'?inboxView:mobile)));
     else if(n<=1)b.setAttribute('aria-pressed',String(inboxView===n));
     else if(isApplication(n))b.setAttribute('aria-pressed',String(appliedView===n));
@@ -454,15 +470,27 @@ function syncMobile(){
     area.querySelector('.cards').hidden=narrow()&&here!==mobile
   }
 }
+function selectionFor(n){
+  const list=sorted(visible(),n);
+  return list.find(j=>j.id===lastSelection.get(n))?.id||list[0]?.id||null
+}
 function selectView(n){
   unpreview();
   if(n<2)setInbox(n);else if(isApplication(n))setApplications(n);else mobile=n;
   bringToMiddle(n<2?$('inbox'):isApplication(n)?$('applied'):$('dismissed'));
-  const list=sorted(visible(),n);
-  chosen=list.find(j=>j.id===lastSelection.get(n))?.id||list[0]?.id||null;
+  chosen=selectionFor(n);
   refresh();focusCard()
 }
-controls.forEach(b=>b.onclick=()=>selectView(Number(b.dataset.view)));
+function clickTab(tab){
+  const pane=tab.closest('.lane'),n=Number(tab.dataset.view),previous=Number(pane.dataset.lane);
+  // An inactive side tab changes the destination without moving the selected card.
+  if(narrow()||pane===order[1]||previous===n)return selectView(n);
+  const switchingSelection=current()?.lane===previous;
+  if(n<2)setInbox(n);else setApplications(n,false);
+  if(switchingSelection)chosen=selectionFor(n);
+  refresh();focusCard()
+}
+controls.forEach(b=>b.onclick=()=>clickTab(b));
 function focusCard(){
   const el=document.querySelector('.ticket.chosen');if(!el)return;
   el.focus({preventScroll:true});reveal(el)
@@ -527,11 +555,17 @@ function makeTicket(container,j,land){
   item(head,'strong','',j.company);
   const tag=item(head,'span','tag',tiers[j.tier]+(j.tier===2?'':' priority'));
   tag.dataset.level=j.tier;
+  if(j.reason&&!cardFor(j.id).edit)tag.title=j.reason;
   tag.prepend(strength(j.tier));
   const gripEl=item(heading,'span','grip');gripEl.append(icon('grip'));gripEl.title='Drag to move';
   item(body,'p','role',j.role);
   const meta=item(body,'div','meta');
   if(j.location)item(meta,'span','location',j.location).prepend(icon('pin'));
+  if(j.degreeStatus==='unclear'){
+    const check=item(meta,'strong','degreeCheck','Check degree');
+    check.title='The listing does not confirm whether bachelor’s students are eligible.';
+    card.setAttribute('aria-label',card.getAttribute('aria-label')+' · '+check.title)
+  }
   if(j.posted)item(meta,'span','','Posted '+dateString(timestamp(new Date(j.posted))));
   const st=cardFor(j.id);
   if(j.lane>=2){
@@ -541,7 +575,7 @@ function makeTicket(container,j,land){
   }
   if(j.lane===QUEUE){
     const task=st.task;
-    const stage=!task?'Not exported':task.state==='draft'&&task.batch&&Date.now()-task.batch>86400000?'Export expired':taskNames[task.state];
+    const stage=!task?(localQueue?'Queued':'Not exported'):task.state==='draft'&&task.batch&&Date.now()-task.batch>86400000?'Export expired':taskNames[task.state];
     item(meta,'strong','progress',stage)
   }
   if(j.id===chosen)details(card,j);
@@ -560,6 +594,7 @@ function details(card,j){
   if(j.source)link(summary,j.label+' ↗',j.source);
   const actions=item(detail,'div','actions');
   const a=link(actions,j.via?'Open '+j.via:'Open listing',j.url,'btn solid');a?.append(icon('external'));
+  if(j.lane===QUEUE&&workdayBridge())button(actions,'Portal…',()=>openWorkday(j),'external','quiet','Open application portal');
   const notesBox=item(detail,'div','notes');notesBox.hidden=true;
   const notes=item(notesBox,'textarea');notes.id='notes';notes.setAttribute('aria-label','Your notes');
   notes.placeholder='Referral, deadline, essay ideas…';notes.value=st.notes||'';
@@ -580,7 +615,8 @@ function details(card,j){
 function refresh(land,write=true){
   unpreview();
   const day=$('day'),v=day.value;day.replaceChildren(new Option('All days',''));
-  [...new Set(all().map(j=>j.seen))].sort().reverse().forEach(d=>day.add(new Option(dateString(d),d)));
+  const fetched=new Set(feed.jobs.map(j=>normalize(j.seen)));
+  [...fetched].sort().reverse().forEach(d=>day.add(new Option(dateString(d),d)));
   if([...day.options].some(o=>o.value===v))day.value=v;
   syncDay();
   const js=visible();
@@ -715,6 +751,8 @@ modal.onclose=()=>{canLeave=null;dismissMenu();unpreview();content.replaceChildr
 modal.addEventListener('scroll',dismissMenu);
 function startTaskId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')}
 /*MATERIALS*/
+/*PROFILE*/
+/*SCREENING*/
 /*TRANSFER*/
 function editor(job){
   const base=popup(job?'Edit role':'Add role');
@@ -755,6 +793,7 @@ function editor(job){
     const values={company:company.value.trim(),role:role.value.trim(),location:locationField.value.trim(),tier:Number(tier.value),url:canonical,why:why.value.trim(),seen:seen.value};
     snapshot(id);
     if(job){
+      if(canonical!==job.url||values.company!==job.company||values.role!==job.role||values.location!==job.location)delete cardFor(id).queueId;
       if(canonical!==job.url)Object.assign(values,{source:null,via:null,label:null});
       (state.cards[id]??={}).edit={...cardFor(id).edit,...values}
     }else state.custom.push({id,...values});
@@ -772,22 +811,27 @@ function showSync(){
   if(sync){
     item(base,'p','section',new Date(sync.at).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'}));
     item(base,'p','',sync.checked+' unique listings checked · '+sync.added+' added to this board');
+    if(sync.ranking==='gpt')item(base,'p','muted','GPT reviewed '+sync.reviewed+' postings, including '+sync.reranked+' already on the board. Open a card to see the reasoning.');
+    if(sync.degreeFiltered)item(base,'p','muted',sync.degreeFiltered+' graduate-only postings were excluded before GPT review.');
     if(sync.warnings.length)item(base,'p','syncAlert','Incomplete update. Could not finish checking '+sync.warnings.join(', ')+'.');
   }
-  item(base,'p','','Run python3 outputs/sync.py from the project folder to refresh the U.S. listings. See the README to schedule daily updates. '+(macApp?'Press ⌘R or reopen Internships for the latest results.':'Reload this tab to see changes.'));
-  item(base,'p','section','How roles are ranked');
-  for(const [label,reason] of [['High priority','Big tech, target tech companies and quant firms.'],['Medium priority','Established software and financial companies, including Capital One.'],['Maybe','Unclear dates or degree requirements, plus watchlist companies.']]){
+  item(base,'p','','See the README to set up GPT ranking or run a basic local refresh. '+(macApp?'Press ⌘R or reopen Internships for the latest results.':'Reload this tab to see changes.'));
+  item(base,'p','section','How GPT ranks roles');
+  item(base,'p','','A local filter screens out graduate-only roles first. “Check degree” means the listing leaves bachelor’s eligibility unclear. Those roles still receive a priority.');
+  for(const [label,reason] of [['High priority','Strong software engineering or quant work at a target employer with a plausible undergraduate summer opening.'],['Medium priority','Solid software or finance employers, or a strong employer with a more specialized role.'],['Maybe','A plausible fit with a material question about the work, timing or eligibility.']]){
     const row=item(base,'p');item(row,'strong','',label+'  ');row.append(reason)
   }
-  item(base,'p','muted','These are matches from posting details. Check eligibility with the employer. Edit Ranking.json for future imports, or use Edit on a card to change its priority.');
+  item(base,'p','muted','GPT uses the available listing details. Check requirements with the employer. Edit Ranking.md for preferences and Ranking.json for company examples. Your manual edits take precedence.');
   const bottom=item(base,'div','buttons alignEnd');
   link(bottom,'Intern List ↗','https://www.intern-list.com/?utm_source=git','btn');
   button(bottom,'Reload board',()=>location.reload(),null,'primary')
 }
 $('listlink').onclick=showSync;
+if(mirror)$('queue').title='Choose roles for your application queue';
 $('queue').onclick=()=>handoff();
 function handoff(focus){
-  const base=popup('Browser queue');
+  const base=popup(localQueue?'Edit queue':'Browser queue');
+  if(localQueue)screeningLink(base,'questions','Batch progress & questions');
   const jobs=all().filter(j=>(j.lane<2||j.lane===QUEUE)&&cleanUrl(j.url)&&(!cardFor(j.id).task||cardFor(j.id).task.state==='draft'));
   const ordered=[...sorted(jobs,QUEUE),...sorted(jobs,1),...sorted(jobs,0)];
   if(focus)ordered.sort((a,b)=>Number(b.id===focus.id)-Number(a.id===focus.id));
@@ -795,8 +839,8 @@ function handoff(focus){
     item(base,'p','','No available roles. Choose an unreviewed or saved role with a posting link. For active applications, open View task in Queue.');
     return
   }
-  item(base,'p','','Pick roles for ChatGPT to prepare in its browser. It will pause for your review before submitting each application.');
-  if(ordered.some(j=>j.lane===QUEUE))item(base,'p','muted','Unchecking a queued role returns it to Saved when you save this batch.');
+  item(base,'p','',localQueue?'A connected assistant can read Queue through MCP. Ask it to prepare your applications and pause for review.':'Pick roles for ChatGPT to prepare in its browser. It will pause for your review before submitting each application.');
+  if(ordered.some(j=>j.lane===QUEUE))item(base,'p','muted','Unchecked queued roles return to Saved when you update the selection.');
   const title=item(base,'div','queueTitle');
   const count=item(title,'strong');count.setAttribute('aria-live','polite');
   const clear=button(title,'Clear selection',()=>{for(const row of rows)row.check.checked=false;update()},null,'quiet');
@@ -818,7 +862,7 @@ function handoff(focus){
   const files=item(reuse,'input');files.type='checkbox';
   const caption=item(reuse,'span');
   item(caption,'strong','','Use my application materials');
-  const fileInfo=item(caption,'span','muted','Loading Settings…');
+  const fileInfo=item(caption,'span','muted','Loading documents…');
   files.disabled=true;
   let library=null;
   libraryTransaction().then(saved=>{
@@ -829,8 +873,8 @@ function handoff(focus){
     files.disabled=!canUse||missing;
     fileInfo.textContent=missing?'Keep the Application materials folder beside this board.':canUse?
       (saved.resume?saved.resume.name+' · ':'')+countText(saved.answers.length,'saved answer')+'. Include an encrypted copy in this queue for drafting.' :
-      'Open Settings to add a PDF or save an answer.'
-  }).catch(()=>{fileInfo.textContent='Local materials unavailable. Check Settings.'});
+      'Open Documents to add a PDF or save an answer.'
+  }).catch(()=>{fileInfo.textContent='Local materials unavailable. Check Documents.'});
   const upload=item(base,'label','mode');upload.hidden=true;
   const attach=item(upload,'input');attach.type='checkbox';
   const scope=item(upload,'span');
@@ -841,12 +885,32 @@ function handoff(focus){
   const bar=item(base,'div','buttons alignEnd');
   const copy=button(bar,'Copy for chat',copyBatch,'copy');
   const save=button(bar,'Save queue',saveBatch,'bolt','primary');
+  const applyLocal=localQueue?button(bar,'Update queue',updateLocal,'check','primary'):null;
   const selected=()=>rows.filter(r=>r.check.checked);
   function update(){
     const picked=selected(),canSave=feed.boardId&&(files.checked||!picked.some(r=>r.local));
     count.textContent=picked.length+' selected';save.disabled=copy.disabled=clear.disabled=!picked.length;
     save.hidden=!canSave;copy.hidden=files.checked;copy.classList.toggle('primary',!canSave);
-    how.textContent=files.checked?'Save this private queue to Downloads, then say “prepare my queue” here within 24 hours. Keep the Application materials folder on this Mac.':canSave?'Save to Downloads, then say “prepare my queue” in this chat. Only the latest saved queue is used. It expires in 24 hours.':'For custom or edited listings, copy the selection and send it in this chat. This includes the listing links. No files or notes are copied.'
+    if(applyLocal){
+      applyLocal.hidden=files.checked;
+      applyLocal.disabled=!picked.length&&!rows.some(r=>r.job.lane===QUEUE);
+      save.hidden=!files.checked;copy.hidden=true;
+      if(!files.checked){
+        how.textContent='Your selection syncs on this Mac. No download needed. To include private materials, choose the encrypted export above.';
+        return
+      }
+    }
+    how.textContent=files.checked?'Save this private queue to Downloads, then say “prepare my exported queue” within 24 hours. Keep the Application materials folder on this Mac.':canSave?'Save to Downloads, then say “prepare my exported queue” in this chat. Only the latest saved queue is used. It expires in 24 hours.':'For custom or edited listings, copy the selection and send it in this chat. This includes the listing links. No files or notes are copied.'
+  }
+  function updateLocal(){
+    const picked=selected();
+    for(const {job,check} of rows){
+      if(check.checked===(job.lane===QUEUE))continue;
+      const st=state.cards[job.id]={...cardFor(job.id),lane:check.checked?QUEUE:1,changed:Date.now()};
+      delete st.task;delete st.queueId
+    }
+    modal.close();undoStack=[];clearFilters();setApplications(QUEUE);
+    chosen=picked[0]?.job.id||null;refresh();focusCard();flash('Queue updated')
   }
   function batch(){
     const roles=selected().map(({job,id,local})=>{
@@ -863,11 +927,11 @@ function handoff(focus){
   function remember(data){
     const picked=new Set(data.roles.map(r=>r.job));
     for(const {job} of rows)if(job.lane===QUEUE&&!picked.has(job.id)){
-      const st=state.cards[job.id];delete st.task;st.lane=1
+      const st=state.cards[job.id];delete st.task;delete st.queueId;st.lane=1
     }
     for(const row of data.roles){
       const task={id:row.task,target:'desktop',mode:'review',files:data.files,attach:data.attach,state:'draft',batch:data.created};
-      state.cards[row.job]={...cardFor(row.job),lane:QUEUE,task,changed:data.created}
+      state.cards[row.job]={...cardFor(row.job),lane:QUEUE,task,changed:data.created};delete state.cards[row.job].queueId
     }
     undoStack=[];clearFilters();setApplications(QUEUE);chosen=data.roles[0].job;refresh();
     const selectedEl=document.querySelector('.ticket.chosen');if(selectedEl)reveal(selectedEl)
@@ -878,7 +942,7 @@ function handoff(focus){
     item(base,'p','section',data.roles.length+' role'+(data.roles.length===1?'':'s')+' in Queue');
     if(method==='download'){
       item(base,'p','','Check that the queue file is in Downloads. In this conversation, send');
-      item(base,'div','requestLine','prepare my queue');
+      item(base,'div','requestLine','prepare my exported queue');
       item(base,'p','muted',data.files?'Your selected materials are encrypted in the downloaded queue. Keep it private. If the download failed, save the queue again.':'The file contains only IDs, a timestamp and your file preferences. If the download didn’t work, copy the request below and paste it in this chat.')
     }else item(base,'p','',method==='copied'?'Paste the copied request into this chat and send it.':'Copy the selected request and send it in this chat.');
     const fallback=item(base,'textarea');fallback.readOnly=true;fallback.rows=4;
@@ -905,10 +969,10 @@ function handoff(focus){
     try{
       let packet=data;
       if(data.files){
-        if(!library||(!library.resume&&!library.answers.length))throw Error('Select materials in Settings first.');
+        if(!library||(!library.resume&&!library.answers.length))throw Error('Select materials in Documents first.');
         for(const el of base.querySelectorAll('input,button'))el.disabled=true;
         const current=await libraryTransaction();
-        if(current.revision!==library.revision)throw Error('Settings changed. Reopen the queue to use the latest materials.');
+        if(current.revision!==library.revision)throw Error('Documents changed. Reopen the queue to use the latest materials.');
         packet={...data,materials:await protectMaterials(data,library)};
         if(!modal.open||!base.contains(save))return
       }
@@ -924,11 +988,18 @@ function handoff(focus){
 function track(j){
   const task=cardFor(j.id).task;
   popup('Application progress');showTaskTitle(j);
+  if(localQueue)screeningLink(content,'questions','Batch progress & questions');
+  const stepLabels={sign_in:'Sign in',personal:'Personal information',experience:'Experience',education:'Education',
+    questions:'Application questions',documents:'Documents',disclosures:'Voluntary disclosures',review:'Review'};
+  const reasons={sign_in:'Sign in required',verification:'Verification needed',missing_information:'Missing information',
+    eligibility:'Check eligibility',consent:'Consent needed',duplicate:'Possible duplicate',upload:'Upload needed',site_error:'Website issue'};
+  const checkpoint=[stepLabels[task.step],reasons[task.blocker]].filter(Boolean).join(' · ');
+  if(checkpoint)item(content,'p','muted',checkpoint);
   item(content,'p','section',taskNames[task.state]+' · '+(task.mode==='review'?'Review before submitting':'Submit if complete'));
-  item(content,'p','','Return to the original ChatGPT conversation for the live form, corrections and approval. Open the browser beside this chat with ⌘⇧B. If your selection changed or more than 24 hours passed, save the queue again.');
+  item(content,'p','',localQueue?'Return to the chat that prepared this application to review the form or provide missing information.':'Return to the original ChatGPT conversation for the live form, corrections and approval. Open the browser beside this chat with ⌘⇧B. If your selection changed or more than 24 hours passed, save the queue again.');
   if(task.target==='desktop')item(content,'p','muted','This role stays in Queue until the employer confirms submission. Press ↓ twice on the card to mark it applied yourself.');
   function setStage(stage){
-    state.cards[j.id].task.state=stage;modal.close();refresh();flash('Status updated')
+    state.cards[j.id].task.state=stage;delete task.step;delete task.blocker;modal.close();refresh();flash('Status updated')
   }
   const actions=item(content,'div','buttons');button(actions,'Needs input',()=>setStage('blocked'));button(actions,'Ready to review',()=>setStage('review'));
   if(task.state==='draft')button(actions,'Edit queue',()=>handoff(j));
@@ -938,30 +1009,156 @@ function track(j){
   button(bottom,'Move to Saved',()=>{modal.close();move(j.id,1,{checked:true})});
   button(bottom,'Confirmed applied',()=>{modal.close();move(j.id,2,{checked:true})},'check','primary')
 }
-function keyboardHelp(){
-  popup('Keyboard shortcuts');
+function workdayBridge(){return macApp&&window.webkit?.messageHandlers?.workdayWindow}
+function workdayLink(raw){
+  const link=cleanUrl(raw);
+  if(!link)return '';
+  const u=new URL(link);
+  if(u.port||!/^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com$/.test(u.hostname)||
+     !/^\/([^/]+\/)?[^/]+\/job\/[^/]+(\/[^/]+)*$/.test(u.pathname))return '';
+  u.search='';u.hash='';
+  return u.href
+}
+function portalLink(raw){
+  const workday=workdayLink(raw);
+  if(workday)return workday;
+  const link=cleanUrl(raw);
+  if(!link)return '';
+  const u=new URL(link);
+  if(u.port)return '';
+  const green=['boards.greenhouse.io','job-boards.greenhouse.io'].includes(u.hostname)&&/^\/[\w.-]+\/jobs\/\d+\/?$/.test(u.pathname);
+  const lever=u.hostname==='jobs.lever.co'&&/^\/[\w.-]+\/[\w-]+(\/apply)?\/?$/.test(u.pathname);
+  const ashby=u.hostname==='jobs.ashbyhq.com'&&/^\/[\w.-]+\/[\w-]+(\/application)?\/?$/.test(u.pathname);
+  return green||lever||ashby?u.origin+u.pathname:''
+}
+async function queuedResume(url){
+  const match=()=>{
+    if(!localQueue||!share.resume||!url||portalLink(url)!==url)return false;
+    const jobs=JSON.parse(queueData()).roles.filter(r=>r.application_url===url);
+    return jobs.length===1&&['draft','preparing','blocked'].includes(jobs[0].status)&&jobs[0].task_id
+  };
+  const id=match();
+  if(!id)return null;
+  const library=await libraryTransaction();
+  return id===match()?library.resume?.pdf||null:null
+}
+function openWorkday(job){
+  const panel=popup('Open application portal');
+  if(job)item(panel,'strong','taskRole',job.company+' · '+job.role);
+  const key=job&&('workday-link-'+feed.boardId+'-'+job.id);
+  let previous='';
+  if(key)try{previous=localStorage.getItem(key)||''}catch{}
+  item(panel,'p','','Use the direct Workday, Greenhouse, Lever or Ashby job link. Attach résumé can send your saved PDF to that page. Verify the employer and role first.');
+  const form=item(panel,'form'),label=item(form,'label','field');
+  item(label,'span','formLabel','Application link');
+  const field=item(label,'input');field.id='workdayUrl';field.type='url';field.autocomplete='off';field.required=true;
+  field.placeholder='https://…myworkdayjobs.com/…/job/…';
+  field.value=portalLink(previous)||portalLink(job?.url);
+  const notice=item(form,'p','muted');notice.setAttribute('role','status');
+  const buttons=item(form,'div','buttons alignEnd');
+  button(buttons,'Cancel',()=>modal.close());
+  const launch=button(buttons,'Open application',null,'external','solid');launch.type='submit';
+  function check(){
+    const url=portalLink(field.value);
+    launch.disabled=!url;
+    notice.textContent=url?new URL(url).hostname:field.value?'Enter a supported HTTPS job link.':'Tracking parameters will be removed.'
+  }
+  field.oninput=check;check();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const url=portalLink(field.value);if(!url||launch.disabled)return;
+    launch.disabled=true;
+    try{
+      await workdayBridge().postMessage(url);
+      if(key)try{localStorage.setItem(key,url);persist()}catch{}
+      if(form.isConnected)modal.close()
+    }catch{notice.textContent='Could not open that application link. Check the address and try again.';launch.disabled=false}
+  };
+  field.focus()
+}
+function keyboardHelp(){settings('shortcuts')}
+function settings(view='account'){
+  popup('Settings');modal.classList.add('preferences');
+  const nav=item(content,'div','settingsNav settingsTabs');
+  nav.setAttribute('role','group');nav.setAttribute('aria-label','Settings sections');
+  for(const [name,title,symbol] of [['account','Accounts','lock'],['screening','Screening defaults','document'],['shortcuts','Shortcuts','keys'],['board','Board','inbox']]){
+    const tab=button(nav,title,()=>{
+      if(name===view||(canLeave&&!canLeave()))return;
+      canLeave=null;
+      settings(name);$(name+'Tab').focus({preventScroll:true})
+    },symbol,'quiet');
+    tab.id=name+'Tab';tab.setAttribute('aria-pressed',String(name===view))
+  }
+  const panel=item(content,'div','settingsPanel');
+  if(view==='screening'){
+    if(screeningBridge)return openScreening('defaults',panel);
+    item(panel,'p','',macApp?'Quit and reopen the updated Internships Mac app to edit your screening defaults.':'Open the Internships Mac app to edit screening defaults. Your answers are stored privately on your Mac.');
+    return
+  }
+  if(view==='shortcuts')return renderShortcuts(panel);
+  if(view==='board')return boardPreferences(panel);
+  const profileLink=button(panel,'Autofill profile',openProfile,'person','solid');
+  profileLink.title='Personal info, employment, experience and education';
+  item(panel,'h3','','Shared login');
+  const manager=macApp&&window.webkit?.messageHandlers?.portalLogins;
+  if(manager){
+    item(panel,'p','','Use one email and password across job portals. This Mac stores the login unencrypted. Apps running as you can read it.');
+    const row=item(panel,'div','buttons');
+    const launch=button(row,'Edit login',async()=>{
+      launch.disabled=true;err.textContent='';
+      try{await manager.postMessage('open')}
+      catch{err.textContent='Could not open the login editor. Reopen the Mac app and try again.'}
+      finally{launch.disabled=false}
+    },'lock','solid');
+    launch.id='manageLogins';
+    const err=item(panel,'div','prefError');err.setAttribute('role','alert')
+  }else{
+    item(panel,'p','',macApp?'Quit and reopen the updated Mac app to manage the shared login.':'Open the Internships Mac app to save your login. This page cannot store passwords.')
+  }
+  const privacy=item(panel,'div','signInNote');
+  item(privacy,'strong','','Using your login');
+  item(privacy,'p','','Choose Portal on a queued role. Check the employer, then choose Sign in or Create account. Complete any verification in that window and review the application before submitting.');
+  item(privacy,'span','muted','ChatGPT’s browser has a separate session. The board keeps your login out of the queue and exports.')
+}
+function renderShortcuts(content){
   item(content,'p','','Press an arrow once to preview, then again to move. Press Esc to cancel. Drop a role on a tab such as Saved or Applied to send it there without switching views. Dropping in the column uses its open tab.');
   const arrows=Object.keys(arrowSymbols).map(key=>actionFor(current(),key)).filter(Boolean)
     .map(({symbol,label})=>[label,[symbol,symbol]]);
-  for(const [txt,keys] of [['Previous / next role',['K','J']],...arrows,['Switch Unreviewed and Saved',['S']],['Switch Applied and Queue',['Q']],['Return to Unreviewed',['U']],['Browser queue / view task',['G']],['Search',['/']],['Undo a board change',['⌘ or Ctrl','Z']]]){
+  for(const [txt,keys] of [['Previous / next role',['K','J']],...arrows,['Switch Unreviewed and Saved',['S']],['Switch Applied and Queue',['Q']],['Return to Unreviewed',['U']],['Browser queue / view task',['G']],['Search',['/']],['Keyboard shortcuts',['?']],...(macApp?[['Settings',['⌘',',']]]:[]),['Undo a board change',['⌘ or Ctrl','Z']]]){
     const row=item(content,'div','keyRow',txt),right=item(row,'span');
     keys.forEach(k=>item(right,'kbd','',k))
   }
   item(content,'p','section','Column layout');
-  item(content,'p','','Click a side heading to swap it with the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. Use Edit queue to save the batch.');
+  item(content,'p','','Switch tabs in place. Click the active side tab or the swap icon to bring that column to the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. '+(localQueue?'The local MCP queue updates automatically.':'Use Edit queue to save the batch.'));
   button(content,'Reset layout',()=>{
     modal.close();order=areas.slice();preferred=defaultSplits.slice();arrange();saveLayout();setApplications(QUEUE,false);selectView(0)
   });
+}
+function boardPreferences(content){
+  mirrorSettings(content);
+  item(content,'h3','','Board data');
+  item(content,'p','','Move decisions, notes, layout and optional documents between the browser and Mac app. The shared login stays on this Mac.');
+  const actions=item(content,'div','buttons');
+  const transfer=button(actions,'Transfer board',async()=>{
+    transfer.disabled=true;
+    try{
+      const library=await libraryTransaction();
+      if(!modal.open||!transfer.isConnected)return;
+      const area=popup('Transfer board');
+      transferScreen(area,library,()=>settings('board'))
+    }catch{if(transfer.isConnected)err.textContent='Could not open local storage. Reopen this board and try again.'}
+    finally{transfer.disabled=false}
+  },'swap');
+  const err=item(content,'div','prefError');err.setAttribute('role','alert');
   item(content,'p','section','About this board');
   button(content,'Daily listings and ranking',showSync,'calendar');
   item(content,'p','','First seen is the day a role was added here. Filters apply across columns. Moving a card only changes your tracker. Starting, approving or stopping an application happens in ChatGPT.');
-  item(content,'p','muted',savedHere+'. Use Settings → Transfer board to move notes, decisions and optional application materials between the Mac app and browser.');
-  button(content,'Export records',()=>{
+  button(actions,'Export records',()=>{
     const json=JSON.stringify(all().map(j=>({...j,status:lanes[j.lane],notes:cardFor(j.id).notes||'',applied:cardFor(j.id).applied||null,progress:taskNames[cardFor(j.id).task?.state]||null})),null,2);
     const a=item(null,'a');a.download='internships-'+timestamp()+'.json';a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)
   });
 }
-$('help').onclick=keyboardHelp;
+$('settings').onclick=()=>settings();
 function filterChanged(){
   chosen=null;refresh();
   if(!current()&&$('search').value.trim()){
@@ -973,6 +1170,11 @@ $('search').oninput=filterChanged;
 $('tier').onchange=$('day').onchange=()=>{filterChanged();focusCard()};
 window.addEventListener('keydown',e=>{
   if(e.isComposing||modal.open)return;
+  // On macOS a pointer click inside a calendar can leave keyboard focus on the page.
+  if(openMenu){
+    if(e.key==='Escape'){const {trigger,close}=openMenu;close();trigger.focus({preventScroll:true})}
+    return
+  }
   if(resizing){if(e.key==='Escape')finishSize(true);return}
   if(e.target.closest?.('.divider'))return;
   if(e.key==='Escape'&&drag){drop();return}
@@ -1010,7 +1212,7 @@ if(reportCount)flash('Updated '+reportCount+' browser task'+(reportCount===1?'':
 // File-backed pages cannot fetch adjacent JSON consistently. Load the small,
 // local progress script only when this browser has tracked applications.
 let progressInFlight=false;
-const hasActiveTasks=()=>Object.values(state.cards).some(st=>st.lane===QUEUE&&st.task);
+const hasActiveTasks=()=>Object.values(state.cards).some(st=>st.lane===QUEUE&&(st.task||st.queueId));
 function progressBusy(){
   return document.hidden||modal.open||openMenu||drag||resizing||pending||
     document.activeElement?.matches('textarea,[contenteditable=true]')

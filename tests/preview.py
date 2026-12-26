@@ -10,6 +10,8 @@ jobs = [dict(id=f'demo-{n}', company=f'Example {n}', role=f'Intern {n}',
              location='Seattle, WA', seen='2026-12-20' if n<10 else '2026-12-19',
              url=f'https://example.org/apply/{n}', tier=n%3)
         for n in range(12)]
+jobs[0]['degreeStatus']='unclear'
+jobs[1]['degreeStatus']='bachelors'
 sync = dict(at='2026-12-20T08:00:00Z', added=12, checked=80, warnings=[])
 data = build(out, dict(jobs=jobs, sync=sync))
 board = out / 'Internships.html'

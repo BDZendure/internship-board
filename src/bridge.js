@@ -1,0 +1,162 @@
+// The Mac app mirrors only Queue. Other browser stores never overwrite the Mac selection.
+const mirror=macApp&&window.webkit?.messageHandlers?.queueMirror;
+const mirrorKey='internship-mcp-'+feed.boardId;
+let localQueue=false,lastMirror,retryMirror,mirrorWarning='';
+if(mirror){
+  try{localQueue=localStorage.getItem(mirrorKey)!=='off'}catch{}
+}
+function publicLink(raw){
+  const link=cleanUrl(raw);
+  if(!link)return '';
+  // Drop fragments, tracking parameters and private query data. Keep public posting IDs.
+  const url=new URL(link);
+  url.hash='';
+  for(const k of [...url.searchParams.keys()]){
+    if(!/^(gh_jid|job_?id|job|req_?id|requisition_?id|id|posting_?id|vacancy_?id)$/i.test(k))url.searchParams.delete(k)
+  }
+  return url.href
+}
+function queueData(){
+  if(!localQueue)return '';
+  const jobs=all(),prior=jobs.filter(j=>j.lane===2);
+  const directLink=j=>{
+    try{return portalLink(localStorage.getItem('workday-link-'+feed.boardId+'-'+j.id))||portalLink(j.url)}
+    catch{return portalLink(j.url)}
+  };
+  const normal=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
+  const roles=sorted(jobs,QUEUE).map(j=>{
+    const st=cardFor(j.id);
+    if(!st.task&&!/^[a-f0-9]{32}$/.test(st.queueId))st.queueId=startTaskId();
+    const direct=directLink(j),url=publicLink(j.url);
+    const employer=prior.filter(p=>normal(j.company)===normal(p.company));
+    const sameLink=prior.some(p=>(url&&publicLink(p.url)===url)||(direct&&direct===directLink(p)));
+    const history={same_link:!!sameLink,same_title:employer.some(p=>normal(p.role)===normal(j.role)),employer_count:employer.length};
+    return {history,application_url:direct,task_id:st.task?.id||st.queueId,company:j.company,role:j.role,location:j.location||'',
+      priority:tiers[j.tier]||'Maybe',url:publicLink(j.url),status:st.task?.state||'draft',sequence:st.task?.sequence||0}
+  });
+  return JSON.stringify({version:1,board:feed.boardId,roles})
+}
+
+// Only Mac queue sync can publish the explicitly selected, saved profile sections.
+const sharingKey='profile-mcp-'+feed.boardId;
+let share={profile:false,employment:false,demographics:false},mirrorGeneration=0;
+if(mirror&&localQueue)try{
+  const saved=JSON.parse(localStorage.getItem(sharingKey));
+  if(saved)share={profile:saved.profile===true,employment:saved.profile===true&&saved.employment===true,
+    demographics:saved.profile===true&&saved.demographics===true,answers:saved.answers===true,resume:saved.resume===true}
+}catch{}
+const sharingEnabled=()=>share.profile||share.answers||share.resume;
+function publishSettings(next){
+  try{localStorage.setItem(sharingKey,JSON.stringify(next))}
+  catch{flash('Could not save the sharing settings.');return false}
+  share=next;
+  syncProfileMirror();
+  return true
+}
+function syncProfileMirror(){
+  if(!mirror)return;
+  lastMirror=undefined;persist()
+}
+async function sharedDetails(snapshot){
+  const {data,revision}=share.profile?await profileRecord():{data:emptyProfile(),revision:0};
+  const docs=(share.answers||share.resume)?await libraryTransaction():null;
+  const nonempty=entry=>Object.values(entry).some(v=>typeof v==='string'&&v.trim());
+  const hasProfile=share.profile&&(nonempty(data.personal)||nonempty(data.employment)||data.experience.some(nonempty)||data.education.some(nonempty));
+  const pick=(row,keys)=>Object.fromEntries(keys.split(' ').filter(k=>typeof row[k]==='string'&&row[k].trim()||
+    k==='current'&&typeof row[k]==='boolean').map(k=>[k,row[k]]));
+  const details=hasProfile?{
+    personal:pick(data.personal,'firstName lastName middleName preferredName email phone phoneType country street unit city state postalCode linkedin github website'),
+    experience:data.experience.filter(nonempty).map(r=>pick(r,'employer title location start end current description')),
+    education:data.education.filter(nonempty).map(r=>pick(r,'school degree major start graduation gpa scale location'))
+  }:{};
+  if(hasProfile&&share.employment)details.employment=pick(data.employment,'authorization sponsorship sponsorshipNow sponsorshipFuture');
+  if(hasProfile&&share.demographics)details.demographics=pick(data.employment,'gender pronouns race hispanic disability veteran identity');
+  const envelope={version:2,files:true,purpose:'autofill',board:snapshot.board,
+    task_ids:snapshot.roles.map(r=>r.task_id),sections:Object.keys(details),revision,synced_at:new Date().toISOString()};
+  if(share.answers&&docs?.answers?.length){
+    details.answers=docs.answers.map(r=>pick(r,'question answer source'));envelope.answers=true
+  }
+  if(share.resume&&docs?.resume?.pdf){details.resume=docs.resume.pdf;envelope.resume=true}
+  if(!Object.keys(details).length)return null;
+  const materials=await protectSnapshot(envelope,details);
+  return {...envelope,materials}
+}
+function syncMirror(payload){
+  if(!mirror||lastMirror===payload)return;
+  clearTimeout(retryMirror);
+  lastMirror=payload;
+  const current=++mirrorGeneration,warning=$('warning');
+  const status=text=>{if($('mcpSync'))$('mcpSync').textContent=text};
+  if(localQueue&&sharingEnabled())status('Updating shared details…');
+  // Revoke stale data immediately, including while encryption is pending.
+  let writing=true;
+  mirror.postMessage(payload).then(async()=>{
+    if(current!==mirrorGeneration||!window.document)return;
+    const snapshot=payload&&JSON.parse(payload);
+    if(snapshot?.roles?.length&&sharingEnabled()){
+      writing=false;
+      const details=await sharedDetails(snapshot);
+      if(current!==mirrorGeneration||!window.document)return;
+      if(details){
+        writing=true;
+        await mirror.postMessage(JSON.stringify({...snapshot,details}));
+        if(current!==mirrorGeneration||!window.document)return;
+        status('Details synced for queued roles.')
+      }else status('No saved details available for the selected options.')
+    }else if(sharingEnabled()&&localQueue)status('Waiting for a queued role.');
+    else status('');
+    if(mirrorWarning&&warning.textContent===mirrorWarning)warning.hidden=true;
+    mirrorWarning=''
+  }).catch(()=>{
+    if(current!==mirrorGeneration||!window.document)return;
+    lastMirror=undefined;
+    const message=writing?'Local queue sync failed. MCP may still see the previous selection. Retrying…':
+      'Could not share the profile. Check the Application materials folder and refresh the board.';
+    if(warning.hidden||warning.textContent===mirrorWarning){
+      mirrorWarning=message;warning.textContent=message;warning.hidden=false
+    }
+    status(message);
+    if(writing)retryMirror=setTimeout(()=>persist(),1500)
+  })
+}
+function mirrorSettings(base){
+  if(!mirror)return;
+  function choice(parent,id,title,description,checked){
+    const label=item(parent,'label','mode');
+    const input=item(label,'input');input.type='checkbox';input.checked=checked;input.id=id;
+    const caption=item(label,'span');
+    item(caption,'strong','',title);item(caption,'span','muted',description);
+    return input
+  }
+  const input=choice(base,'localQueue','Local queue (MCP)','Share queued postings and update progress. Turn off to remove the local queue file.',localQueue);
+  const options=item(base,'div','mcpOptions');
+  const basic=choice(options,'shareProfile','Share autofill profile','Let connected assistants fetch saved contact details, experience and education for queued roles. Excludes passwords, files, notes and essays.',share.profile);
+  const optional=item(options,'div','mcpOptional');
+  const eligibility=choice(optional,'shareEmployment','Work authorization & sponsorship','Available only when explicitly requested.',share.employment);
+  const voluntary=choice(optional,'shareDemographics','Voluntary disclosures','Includes disability, gender, race and veteran answers when explicitly requested.',share.demographics);
+  const files=item(options,'div','mcpOptional');
+  const answers=choice(files,'shareAnswers','Saved answers','Search your answer library for a queued application.',share.answers);
+  const resume=choice(files,'shareResume','Résumé PDF','Use your saved PDF for queued applications. Attach résumé can upload it directly on supported forms.',share.resume);
+  const sync=item(options,'div','muted');sync.id='mcpSync';sync.setAttribute('role','status');
+  function paint(){
+    input.checked=localQueue;options.hidden=!localQueue;optional.hidden=!share.profile;
+    basic.checked=share.profile;eligibility.checked=share.employment;voluntary.checked=share.demographics;answers.checked=!!share.answers;resume.checked=!!share.resume
+  }
+  paint();
+  input.onchange=()=>{
+    try{
+      if(!input.checked)localStorage.setItem(sharingKey,'{}');
+      localStorage.setItem(mirrorKey,input.checked?'on':'off')
+    }catch{paint();flash('Could not save the queue preference.');return}
+    localQueue=input.checked;
+    if(!localQueue){
+      share={profile:false,employment:false,demographics:false};
+      for(const st of Object.values(state.cards))delete st.queueId
+    }
+    paint();refresh()
+  };
+  answers.onchange=resume.onchange=basic.onchange=eligibility.onchange=voluntary.onchange=()=>{
+    publishSettings({profile:basic.checked,answers:answers.checked,resume:resume.checked,employment:basic.checked&&eligibility.checked,demographics:basic.checked&&voluntary.checked});
+    paint()
+  }
+}

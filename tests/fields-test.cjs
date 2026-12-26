@@ -35,7 +35,8 @@ try{
  assert([...doc.querySelectorAll('.ticket .tag')].every(t=>t.dataset.level==='1'));
  tier.click();assert.equal($('#tierOptions [aria-selected=true]').textContent,'Medium priority');
  $('#tierOptions-0').click();assert.equal(doc.querySelectorAll('.ticket').length,total);
- day.click();const opt=$('#dayOptions-1');assert(opt);const title=opt.firstChild.textContent;
+ day.click();const opt=$('#dayOptions .monthDay:enabled');assert(opt);
+ const title=Array.from($('#day').options).find(o=>o.value===opt.dataset.date).text;
  opt.click();assert.equal(day.textContent,title);assert.notEqual($('#day').value,'');
  const seen=$('#day').value;
  day.click();press('Home');press('Escape');assert.equal($('#day').value,seen);

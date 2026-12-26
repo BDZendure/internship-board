@@ -1,4 +1,10 @@
 #import <Cocoa/Cocoa.h>
+#import "PortalLogins.m"
+#import "Workday.m"
+#import "Screening.m"
+#import "ResumeReader.m"
+#import <sys/file.h>
+#import <unistd.h>
 #import <WebKit/WebKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -45,13 +51,14 @@ static void installMenus(void) {
     addCommand(window, @"Minimize", @selector(performMiniaturize:), @"m");
     addCommand(window, @"Zoom", @selector(performZoom:), @"");
     NSMenu *help = addMenu(@"Help");
-    addCommand(help, @"Keyboard Shortcuts and Data", @selector(showHelp:), @"/");
+    addCommand(help, @"Keyboard Shortcuts", @selector(showHelp:), @"/");
 }
 
-@interface BoardApp : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+@interface BoardApp : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply>
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) WKWebView *web;
 @property(nonatomic, copy) NSURL *board;
+@property(nonatomic,strong) NSMutableSet<WorkdayWindow *> *workdayWindows;
 @end
 
 @implementation BoardApp
@@ -92,6 +99,12 @@ static void installMenus(void) {
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [config.userContentController addUserScript:script];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"portalLogins"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workdayWindow"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"screening"];
+    self.workdayWindows=[NSMutableSet set];
     self.web = [[WKWebView alloc] initWithFrame:frame configuration:config];
     self.web.navigationDelegate = self;
     self.web.UIDelegate = self;
@@ -102,10 +115,90 @@ static void installMenus(void) {
     [NSApp activateIgnoringOtherApps:YES];
     [self loadBoard];
 }
+// Only the bundled board may update this fixed, private queue snapshot.
+// Serialize with daily imports and progress writes. Never block the UI on a busy lock.
+- (void)userContentController:(WKUserContentController *)controller
+      didReceiveScriptMessage:(WKScriptMessage *)message
+                 replyHandler:(void (^)(id, NSString *))reply {
+    NSURL *source = message.frameInfo.request.URL;
+    if (message.webView != self.web || !message.frameInfo.isMainFrame || !source.isFileURL ||
+        ![source.path isEqualToString:self.board.path] || ![message.body isKindOfClass:NSString.class]) {
+        reply(nil, @"Invalid board");
+        return;
+    }
+    if ([message.name isEqual:@"screening"]) {
+        ScreeningFile(self.board.URLByDeletingLastPathComponent,message.body,reply);return;
+    }
+    if ([message.name isEqual:@"resumeText"]) {
+        NSString *encoded=message.body;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+            NSString *text=ResumeText(encoded);
+            dispatch_async(dispatch_get_main_queue(),^{reply(text,text?nil:@"Could not read résumé");});
+        });
+        return;
+    }
+    // The dashboard can launch a separate window, never trigger its account buttons.
+    if ([message.name isEqual:@"workdayWindow"]) {
+        NSURL *job=[NSURL URLWithString:message.body];
+        if (!PortalApplication(job)) { reply(nil,@"Expected a supported job URL");return; }
+        for (WorkdayWindow *portal in self.workdayWindows) {
+            if ([portal.job isEqual:job]) {
+                [portal.window makeKeyAndOrderFront:nil];reply(@YES,nil);return;
+            }
+        }
+        WorkdayWindow *portal=[WorkdayWindow new];
+        [self.workdayWindows addObject:portal];
+        __weak BoardApp *owner=self;
+        portal.closed=^(WorkdayWindow *closed){[owner.workdayWindows removeObject:closed];};
+        portal.profileSource=self.web;
+        portal.boardURL=self.board;
+        [portal show:job];
+        reply(@YES,nil);return;
+    }
+    // No credentials go through the dashboard or its queue.
+    if ([message.name isEqual:@"portalLogins"]) {
+        if (![message.body isEqual:@"open"] || self.window.attachedSheet) {
+            reply(nil, @"Cannot open login editor");
+            return;
+        }
+        [[PortalLogins new] showFor:self.window];
+        reply(@YES, nil);
+        return;
+    }
+    if (![message.name isEqual:@"queueMirror"]) { reply(nil, @"Unknown message"); return; }
+    NSData *data = [message.body dataUsingEncoding:NSUTF8StringEncoding];
+    NSURL *directory = self.board.URLByDeletingLastPathComponent;
+    NSURL *target = [directory URLByAppendingPathComponent:@".queue-mcp.json"];
+    int fd = open(directory.fileSystemRepresentation, O_RDONLY | O_DIRECTORY);
+    if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        if (fd >= 0) close(fd);
+        reply(nil, @"Board busy");
+        return;
+    }
+    BOOL ok;
+    if (!data.length) {
+        ok = unlink(target.fileSystemRepresentation) == 0 || errno == ENOENT;
+    } else {
+        NSURL *temp = [directory URLByAppendingPathComponent:[@".queue-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        int out = open(temp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        ok = NO;
+        if (out >= 0) {
+            NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:out closeOnDealloc:YES];
+            BOOL wrote = [file writeData:data error:nil];
+            ok = [file closeAndReturnError:nil] && wrote &&
+                 rename(temp.fileSystemRepresentation, target.fileSystemRepresentation) == 0;
+            if (!ok) unlink(temp.fileSystemRepresentation);
+        }
+    }
+    close(fd);
+    reply(ok ? @YES : nil, ok ? nil : @"Cannot sync queue");
+}
 - (void)loadBoard {
     [self.web loadFileURL:self.board allowingReadAccessToURL:self.board.URLByDeletingLastPathComponent];
 }
 - (void)performBoardAction:(NSString *)script {
+    if (self.window.attachedSheet) return;
+    [self.window makeKeyAndOrderFront:nil];
     [self.web evaluateJavaScript:[@"if(!document.querySelector('dialog[open]')) " stringByAppendingString:script] completionHandler:nil];
 }
 - (void)reloadBoard:(id)sender {
@@ -115,7 +208,7 @@ static void installMenus(void) {
     }];
 }
 - (void)showSettings:(id)sender { [self performBoardAction:@"document.getElementById('settings').click()"]; }
-- (void)showHelp:(id)sender { [self performBoardAction:@"document.getElementById('help').click()"]; }
+- (void)showHelp:(id)sender { [self performBoardAction:@"keyboardHelp()"]; }
 - (void)newRole:(id)sender { [self performBoardAction:@"document.getElementById('add').click()"]; }
 - (void)editQueue:(id)sender { [self performBoardAction:@"document.getElementById('queue').click()"]; }
 - (void)searchRoles:(id)sender { [self performBoardAction:@"document.getElementById('search').focus()"]; }
