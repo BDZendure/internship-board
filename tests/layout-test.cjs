@@ -31,12 +31,25 @@ const counts=()=>[0,1,2,3].map(i=>Number($('[data-view="'+i+'"] .count').textCon
 init();resize(1280);
 assert.equal(order(),'applied/inbox/dismissed');assert.deepEqual(positions(),[333,947]);
 const selected=get().selected;
+go(2);assert.equal(order(),'applied/inbox/dismissed');
+assert.equal($('#applied').dataset.lane,'2');assert.equal(get().selected,selected);
+assert.equal($('#leftHint').textContent,'Mark applied');
+// jsdom has no layout. Give the preview a visible card inside its scroll area.
+ const cardBounds=()=>({top:100,bottom:380,width:480,height:280,left:250,right:730});
+ $('.ticket.chosen').getBoundingClientRect=cardBounds;
+ $('.ticket.chosen').closest('.cards').getBoundingClientRect=cardBounds;
+press(doc.activeElement,'ArrowLeft');assert.equal($('#tip').textContent,'Mark applied+←');
+press(doc.activeElement,'ArrowLeft');assert.equal(get().cards[selected].lane,2);
+assert.equal(order(),'applied/inbox/dismissed');$('#undo').click();
+assert.equal(get().selected,selected);assert.equal($('#applied').dataset.lane,'2');
 go(2);assert.equal(order(),'inbox/applied/dismissed');assert.equal($('.center').id,'applied');
 assert.equal($('.ticket.chosen'),null);
 go(3);assert.equal(order(),'inbox/dismissed/applied');
 go(0);assert.equal(order(),'dismissed/inbox/applied');assert.equal(get().selected,selected);
 const total=counts()[0];assert(total>=9);assert.deepEqual(counts(),[total,0,0,0]);click('Mark applied');assert.deepEqual(counts(),[total-1,0,1,0]);
 go(2);assert.equal(order(),'dismissed/applied/inbox');assert.equal($('.center .chosen').dataset.id,selected);
+go(1);assert.equal(order(),'dismissed/applied/inbox');assert.equal($('#inbox').dataset.lane,'1');
+assert.equal(get().selected,selected);assert.equal($('#rightHint').textContent,'Save');
 go(1);assert.equal(order(),'dismissed/inbox/applied');assert.equal($('#inbox').dataset.lane,'1');assert.equal($('.ticket.chosen'),null);
 go(0);go(3);go(2);assert.equal(order(),'inbox/applied/dismissed');assert.deepEqual(counts(),[total-1,0,1,0]);
 const seams=many('.divider');for(const seam of seams)seam.setPointerCapture=()=>{};

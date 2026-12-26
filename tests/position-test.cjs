@@ -37,7 +37,7 @@ function fresh(order,appliedView){
   assert.equal($('#applied').dataset.lane,'4');
   if(appliedView===2){
     $('#appliedTab').click();
-    if(order[1]!=='applied')$('#'+order[1]+' .heading').click()
+    assert.deepEqual(many('.lane').map(a=>a.id),order)
   }
 }
 for(const order of orders)for(const applied of [2,4]){
@@ -45,7 +45,7 @@ for(const order of orders)for(const applied of [2,4]){
  for(const view of [0,1]){
   if(view){
     $('#savedTab').click();
-    if(order[1]!=='inbox')$('[data-view="'+(order[1]==='applied'?applied:3)+'"]').click()
+    assert.deepEqual(many('.lane').map(a=>a.id),order)
   }
   assert.deepEqual(many('.lane').map(a=>a.id),order);
   const dest=order.map(id=>id==='inbox'?view:id==='applied'?applied:3);
@@ -83,7 +83,7 @@ for(const order of orders)for(const applied of [2,4]){
 }
 storage.clear();init();
 const go=n=>$('[data-view="'+n+'"]').click();
-go(2);go(3);go(0);
+go(2);$('#applied .swap').click();go(3);go(0);
 assert.equal($('#dismissed .cue').textContent,'Drag here or press←←');
 assert.equal($('#applied .cue').textContent,'Drag here or press→→');
 assert.equal(many('.divider span').length,0);assert.equal(many('.divider').length,2);

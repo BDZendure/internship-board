@@ -71,7 +71,8 @@ try{
  assert.equal(dragTo(id,'#appliedTab .icon'),'appliedTab');
  assert.equal(get().cards[id].lane,2);assert.equal($('#applied').dataset.lane,'4');
  assert.equal($('#queueTab .count').textContent,'0');
- $('#appliedTab').click();assert.equal($('.center').id,'applied');
+ $('#appliedTab').click();assert.equal($('.center').id,'inbox');
+ assert.equal($('#applied').dataset.lane,'2');
  assert.equal(dragTo(id,'#savedTab'),'savedTab');
  assert.equal(get().cards[id].lane,1);assert(!get().cards[id].applied);
  assert.equal($('#inbox').dataset.lane,'0');assert.equal($('#applied').dataset.lane,'2');

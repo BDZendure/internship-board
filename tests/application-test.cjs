@@ -47,7 +47,7 @@ try{
  fs.writeFileSync(temp+'/'+download,raw);
  const result=read();assert.equal(result.pending.length,2);assert.equal(result.attachment_allowed,false);assert.equal(result.review_required,true);assert.equal(result.materials_allowed,false);
  assert.equal(result.pending[0].task,card().task.id);assert.equal(result.pending[0].url,data.jobs.find(j=>j.id===get().selected).url);
- const task=card().task.id;
+ const task=card().task.id,confirmedId=get().selected;
  click('Done');$('#queue').click();assert.equal(many('.queueItem input:checked').length,2);
  click('Clear selection');assert.equal($('#modal .primary').disabled,true);$('#close').click();
  w.close();
@@ -56,8 +56,11 @@ try{
  run(task,'review');init();assert.equal(card().task.state,'review');assert.equal(card().lane,4);
  click('View task');assert.equal($('#modalTitle').textContent,'Application progress');$('#close').click();assert.equal(card().lane,4);
  assert.throws(()=>run(task,'confirmed'));assert.throws(()=>run(task,'review','--confirmed'));assert.throws(()=>run('invalid','review'));
- w.close();run(task,'confirmed','--confirmed');init();assert.equal($('#applied').dataset.lane,'4');$('#appliedTab').click();
- assert.equal(card().task.state,'confirmed');assert.equal(card().lane,2);assert(card().applied);
+ w.close();run(task,'confirmed','--confirmed');init();assert.equal($('#applied').dataset.lane,'4');
+ const selected=get().selected;$('#appliedTab').click();
+ assert.equal(get().selected,selected);assert.equal($('#applied .ticket').dataset.id,confirmedId);
+ const confirmed=get().cards[confirmedId];
+ assert.equal(confirmed.task.state,'confirmed');assert.equal(confirmed.lane,2);assert(confirmed.applied);
  assert.throws(()=>run(task,'review'));assert.equal(many('#lanes [data-lane="2"] .ticket').length,1);
  $('#queue').click();assert.equal(many('.queueItem input:checked').length,1);click('Copy for chat');await new Promise(resolve=>setImmediate(resolve));assert.equal($('#modalTitle').textContent,'Review before submission');
  assert.match(clipboard,/Stop before submission/);assert(!clipboard.includes('PRIVATE'));assert(clipboard.includes('"files":false'));assert(clipboard.includes('"attach":false'));assert(!clipboard.includes(task));
@@ -66,5 +69,5 @@ try{
  fs.rmSync(temp+'/'+download);const old=saved.created-87000000;
  fs.writeFileSync(temp+'/'+download.replace(saved.created,old),JSON.stringify({...saved,created:old}));assert.throws(()=>read());
  w.close();console.log('PASS queue export, file resolution, review, skip repeats, opt-in, privacy, malformed and stale requests, prior decisions, status transitions and confirmation.');
-}finally{fs.writeFileSync(file,original);fs.rmSync(temp,{recursive:true,force:true})}
+}finally{w?.close();fs.writeFileSync(file,original);fs.rmSync(temp,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

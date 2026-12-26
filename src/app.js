@@ -443,7 +443,8 @@ function syncMobile(){
   $('lanes').dataset.mobile=mobile;
   for(const b of controls){
     const n=Number(b.dataset.view);
-    b.title=!narrow()&&b.closest('.lane')!==order[1]?'Move '+lanes[n]+' to the center':'Show '+lanes[n];
+    const pane=b.closest('.lane');
+    b.title=!narrow()&&pane!==order[1]&&Number(pane.dataset.lane)===n?'Move '+lanes[n]+' to the center':'Show '+lanes[n];
     if(narrow())b.setAttribute('aria-pressed',String(n===(mobile==='inbox'?inboxView:mobile)));
     else if(n<=1)b.setAttribute('aria-pressed',String(inboxView===n));
     else if(isApplication(n))b.setAttribute('aria-pressed',String(appliedView===n));
@@ -454,15 +455,27 @@ function syncMobile(){
     area.querySelector('.cards').hidden=narrow()&&here!==mobile
   }
 }
+function selectionFor(n){
+  const list=sorted(visible(),n);
+  return list.find(j=>j.id===lastSelection.get(n))?.id||list[0]?.id||null
+}
 function selectView(n){
   unpreview();
   if(n<2)setInbox(n);else if(isApplication(n))setApplications(n);else mobile=n;
   bringToMiddle(n<2?$('inbox'):isApplication(n)?$('applied'):$('dismissed'));
-  const list=sorted(visible(),n);
-  chosen=list.find(j=>j.id===lastSelection.get(n))?.id||list[0]?.id||null;
+  chosen=selectionFor(n);
   refresh();focusCard()
 }
-controls.forEach(b=>b.onclick=()=>selectView(Number(b.dataset.view)));
+function clickTab(tab){
+  const pane=tab.closest('.lane'),n=Number(tab.dataset.view),previous=Number(pane.dataset.lane);
+  // An inactive side tab changes the destination without moving the selected card.
+  if(narrow()||pane===order[1]||previous===n)return selectView(n);
+  const switchingSelection=current()?.lane===previous;
+  if(n<2)setInbox(n);else setApplications(n,false);
+  if(switchingSelection)chosen=selectionFor(n);
+  refresh();focusCard()
+}
+controls.forEach(b=>b.onclick=()=>clickTab(b));
 function focusCard(){
   const el=document.querySelector('.ticket.chosen');if(!el)return;
   el.focus({preventScroll:true});reveal(el)
@@ -948,7 +961,7 @@ function keyboardHelp(){
     keys.forEach(k=>item(right,'kbd','',k))
   }
   item(content,'p','section','Column layout');
-  item(content,'p','','Click a side heading to swap it with the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. Use Edit queue to save the batch.');
+  item(content,'p','','Switch tabs in place. Click the active side tab or its swap icon to bring that column to the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. Use Edit queue to save the batch.');
   button(content,'Reset layout',()=>{
     modal.close();order=areas.slice();preferred=defaultSplits.slice();arrange();saveLayout();setApplications(QUEUE,false);selectView(0)
   });
