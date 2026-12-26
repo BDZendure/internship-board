@@ -53,17 +53,40 @@ kbd{min-width:19px;height:19px;padding:0 4px;display:inline-flex;align-items:cen
 .field .dropdown{font-weight:450;box-shadow:none;height:auto}.field input[type=date],.field .dropdown{min-height:39px}
 .dropdown:is(:hover,[aria-expanded=true]):not(:disabled){border-color:var(--ink);box-shadow:0 2px 0 var(--ink);background:var(--paper)}
 .choiceList{position:fixed;z-index:30;background:var(--paper);color:var(--ink);border:var(--rule);border-radius:7px;box-shadow:2px 3px 0 var(--ink);padding:4px;width:max-content;max-width:calc(100vw - 20px);overflow:auto;overscroll-behavior:contain;scroll-padding:4px;font-size:13px;line-height:1.35;user-select:none}
-#dayOptions{width:201px}#tierOptions{width:199px}#roleTierOptions{width:143px}
+#tierOptions{width:199px}#roleTierOptions{width:143px}
 .choice{display:flex;align-items:center;gap:9px;cursor:pointer;min-height:35px;border-radius:4px;padding:7px 9px;white-space:nowrap;font-weight:500}
 .choice .strength,.dropdown .strength{justify-content:center;min-width:15px}
-.choice .weekday{font-size:11.5px;color:var(--muted);margin-left:auto}
 .choice>.icon:last-child{margin-left:auto;visibility:hidden;stroke-width:2.4}
-.choice .weekday+.icon{margin-left:0}
 .choice[aria-selected=true]{font-weight:650;background:#fff4cb}
 .choice[aria-selected=true]>.icon:last-child{visibility:visible}
 .choice.pointed{background:var(--selected)}
 .choice[aria-selected=true].pointed{background:#ffedaf}
 @media(pointer:coarse){.choice{min-height:43px}}
+/* The calendar uses the filter popover frame and the board's selection color. */
+.monthPicker{width:292px;padding:10px 12px 8px;scroll-padding:10px}
+.monthHead,.monthFoot{display:flex;align-items:center;justify-content:space-between}
+.monthHead{margin-bottom:6px;font-size:14px;letter-spacing:-.25px}
+.monthHead button.quiet{height:30px;min-height:30px;width:30px;padding:4px}
+.monthHead button:first-child .icon{transform:rotate(90deg)}
+.monthHead button:last-child .icon{transform:rotate(-90deg)}
+.monthGrid{table-layout:fixed;border-collapse:collapse;width:100%;text-align:center;font-variant-numeric:tabular-nums}
+.monthGrid th{font-size:11px;font-weight:550;color:var(--muted);height:25px}
+.monthGrid td{padding:2px}
+.monthDay{position:relative;width:100%;min-height:33px;border:1px solid transparent;border-radius:6px;padding:3px;font-size:13px;font-weight:630}
+.monthDay:disabled{opacity:1;color:#b4b7be;-webkit-text-fill-color:currentColor;font-weight:450}
+.monthDay:enabled:after,.dateLegend:before{content:"";width:4px;height:4px;border-radius:50%;background:#ca8304}
+.monthDay:enabled:after{position:absolute;bottom:2px;left:calc(50% - 2px)}
+.monthDay[aria-current=date]:enabled{border-color:var(--line)}
+.monthPicker .monthDay:hover:enabled{border-color:var(--ink);background:var(--faint)}
+.monthPicker .monthDay[aria-pressed=true]:enabled{border-color:var(--ink);background:var(--yellow);box-shadow:0 1px var(--ink)}
+.monthDay[aria-pressed=true]:after{background:var(--ink)}
+.monthDay:focus-visible{outline-offset:0}
+.monthFoot{border-top:var(--border);margin-top:8px;padding-top:6px}
+.dateLegend{display:inline-flex;align-items:center;gap:6px;padding-left:6px;font-size:11.5px;color:var(--muted)}
+.monthFoot button{font-size:12px;min-height:28px}
+.monthFoot .icon{width:14px;height:14px}
+.monthFoot [aria-pressed=false] .icon{display:none}
+@media(pointer:coarse){.monthPicker{width:316px}.monthDay{min-height:37px}}
 #lanes{display:grid;position:relative;min-height:0;flex:1;grid-template-columns:var(--first,26%) calc(var(--second,74%) - var(--first,26%)) minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
 .lane{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;container-type:inline-size;overflow:hidden;background:white}
 #applied,[data-to="2"],[data-preview="2"],[data-view="2"]{--accent:var(--green);--tint:var(--mint)}

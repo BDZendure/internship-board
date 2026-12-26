@@ -593,7 +593,8 @@ function details(card,j){
 function refresh(land,write=true){
   unpreview();
   const day=$('day'),v=day.value;day.replaceChildren(new Option('All days',''));
-  [...new Set(all().map(j=>j.seen))].sort().reverse().forEach(d=>day.add(new Option(dateString(d),d)));
+  const fetched=new Set(feed.jobs.map(j=>normalize(j.seen)));
+  [...fetched].sort().reverse().forEach(d=>day.add(new Option(dateString(d),d)));
   if([...day.options].some(o=>o.value===v))day.value=v;
   syncDay();
   const js=visible();
@@ -986,6 +987,11 @@ $('search').oninput=filterChanged;
 $('tier').onchange=$('day').onchange=()=>{filterChanged();focusCard()};
 window.addEventListener('keydown',e=>{
   if(e.isComposing||modal.open)return;
+  // On macOS a pointer click inside a calendar can leave keyboard focus on the page.
+  if(openMenu){
+    if(e.key==='Escape'){const {trigger,close}=openMenu;close();trigger.focus({preventScroll:true})}
+    return
+  }
   if(resizing){if(e.key==='Escape')finishSize(true);return}
   if(e.target.closest?.('.divider'))return;
   if(e.key==='Escape'&&drag){drop();return}
