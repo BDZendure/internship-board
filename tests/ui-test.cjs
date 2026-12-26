@@ -22,6 +22,10 @@ const $=s=>doc.querySelector(s),many=s=>Array.from(doc.querySelectorAll(s)),clic
 const get=()=>JSON.parse(storage.get(key));
 const card=()=>get().cards[get().selected];
 init();
+assert.equal(many('.degreeCheck').length,1);
+assert.equal($('.degreeCheck').textContent,'Check degree');
+assert.match($('.degreeCheck').title,/bachelor/);
+assert.equal($('.degreeCheck').closest('.ticket').dataset.id,'demo-0');
 // JSDOM does not provide rendered geometry.
 w.HTMLElement.prototype.getBoundingClientRect=function(){return {top:100,bottom:580,width:480,height:480,left:250,right:730}};
 const press=(key,opts={},el=doc.body)=>el.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...opts}));

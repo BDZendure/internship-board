@@ -540,11 +540,17 @@ function makeTicket(container,j,land){
   item(head,'strong','',j.company);
   const tag=item(head,'span','tag',tiers[j.tier]+(j.tier===2?'':' priority'));
   tag.dataset.level=j.tier;
+  if(j.reason&&!cardFor(j.id).edit)tag.title=j.reason;
   tag.prepend(strength(j.tier));
   const gripEl=item(heading,'span','grip');gripEl.append(icon('grip'));gripEl.title='Drag to move';
   item(body,'p','role',j.role);
   const meta=item(body,'div','meta');
   if(j.location)item(meta,'span','location',j.location).prepend(icon('pin'));
+  if(j.degreeStatus==='unclear'){
+    const check=item(meta,'strong','degreeCheck','Check degree');
+    check.title='The listing does not confirm whether bachelor’s students are eligible.';
+    card.setAttribute('aria-label',card.getAttribute('aria-label')+' · '+check.title)
+  }
   if(j.posted)item(meta,'span','','Posted '+dateString(timestamp(new Date(j.posted))));
   const st=cardFor(j.id);
   if(j.lane>=2){
@@ -786,14 +792,17 @@ function showSync(){
   if(sync){
     item(base,'p','section',new Date(sync.at).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'}));
     item(base,'p','',sync.checked+' unique listings checked · '+sync.added+' added to this board');
+    if(sync.ranking==='gpt')item(base,'p','muted','GPT reviewed '+sync.reviewed+' postings, including '+sync.reranked+' already on the board. Open a card to see the reasoning.');
+    if(sync.degreeFiltered)item(base,'p','muted',sync.degreeFiltered+' graduate-only postings were excluded before GPT review.');
     if(sync.warnings.length)item(base,'p','syncAlert','Incomplete update. Could not finish checking '+sync.warnings.join(', ')+'.');
   }
-  item(base,'p','','Run python3 outputs/sync.py from the project folder to refresh the U.S. listings. See the README to schedule daily updates. '+(macApp?'Press ⌘R or reopen Internships for the latest results.':'Reload this tab to see changes.'));
-  item(base,'p','section','How roles are ranked');
-  for(const [label,reason] of [['High priority','Big tech, target tech companies and quant firms.'],['Medium priority','Established software and financial companies, including Capital One.'],['Maybe','Unclear dates or degree requirements, plus watchlist companies.']]){
+  item(base,'p','','See the README to set up GPT ranking or run a basic local refresh. '+(macApp?'Press ⌘R or reopen Internships for the latest results.':'Reload this tab to see changes.'));
+  item(base,'p','section','How GPT ranks roles');
+  item(base,'p','','A local filter screens out graduate-only roles first. “Check degree” means the listing leaves bachelor’s eligibility unclear. Those roles still receive a priority.');
+  for(const [label,reason] of [['High priority','Strong software engineering or quant work at a target employer with a plausible undergraduate summer opening.'],['Medium priority','Solid software or finance employers, or a strong employer with a more specialized role.'],['Maybe','A plausible fit with a material question about the work, timing or eligibility.']]){
     const row=item(base,'p');item(row,'strong','',label+'  ');row.append(reason)
   }
-  item(base,'p','muted','These are matches from posting details. Check eligibility with the employer. Edit Ranking.json for future imports, or use Edit on a card to change its priority.');
+  item(base,'p','muted','GPT uses the available listing details. Check requirements with the employer. Edit Ranking.md for preferences and Ranking.json for company examples. Your manual edits take precedence.');
   const bottom=item(base,'div','buttons alignEnd');
   link(bottom,'Intern List ↗','https://www.intern-list.com/?utm_source=git','btn');
   button(bottom,'Reload board',()=>location.reload(),null,'primary')

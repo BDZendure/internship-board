@@ -13,6 +13,8 @@ import tempfile
 import time
 from urllib.parse import urlparse
 
+from eligibility import BACHELORS, GRADUATE, degree_status
+
 HERE = Path(__file__).resolve().parent
 BOARD = HERE / 'Internships.html'
 START = '<script id="listings" type="application/json">'
@@ -87,18 +89,15 @@ def classify(r, pref):
     if name in pref['exclude'] or r.get('isNewGrad') or not loc:return
     if re.search(r'\b(canada|ontario|toronto|vancouver|montreal)\b',loc,re.I) and ';' not in loc:return
     if not re.search(r'\bintern(?:ship|ships|s)?\b',t):return
-    if re.search(r'\b(spring|winter|fall|autumn|co[- ]?op|skillbridge|mba|postdoc|graduate only|advanced degree)\b',t):return
+    if re.search(r'\b(spring|winter|fall|autumn|co[- ]?op|skillbridge)\b',t):return
     if re.search(r'(?:may|june).{0,18}(?:december|november)|summer\s*\x27?(?:20)?(?:26|28)\b',t):return
     if re.search(r'^(?!2027)20\d\d',when) or re.search(r'2027[- ](?:january|february|march|september|october|november|december|spring|winter|fall)',when):return
     if re.search(r'\b(2026|2028)\b',t) and '2027' not in t:return
     if not re.search(r'software|develop(er|ment)|full.?stack|back.?end|front.?end|firmware|embedded|machine learning|\b(?:swe|sre|ml|devops)\b|site reliability|infrastructure|data engineer|quant(?:itative)? (?:research|dev|trad|engineer)|trading (?:systems|operations|engineer)|(?:platform|cloud|security|ai|systems|mobile|ios|android|computer) engineer|ai research',t):return
     if re.search(r'business development|sales development|corporate development|real estate|product management|marketing|accounting|technician',t):return
-    under=r"\b(?:bachelor\w*|undergrad\w*|b\.?s\.?c?|b\.?a|junior|sophomore|rising senior|four.year degree)\b"
-    grad=r"\b(?:ph\.?\s?d|doctorat\w*|doctoral|master\w*|m\.?s\.?c?|mba|graduate student|graduate degree|graduate program)\b"
-    if re.search(grad,t) and not re.search(under,t):return
-    student=bool(re.search(under,t+' '+q))
-    if re.search(grad,q) and not student:return
-    if re.search(r"(?:must|require[ds]?).{0,45}(?:ph\.?d|doctoral|master's|graduate degree)",q) and not re.search(under,q.split('2.')[0]):return
+    degree=degree_status(r)
+    if degree==GRADUATE:return
+    student=degree==BACHELORS
     summer=bool(re.search(r'summer\s*\x27?(?:20)?27|2027.{0,12}summer',t+' '+when+' '+q)
                 or re.search('2027-(?:may|june|july)',when))
     tech=' '.join(r.get('industry') or []).lower()
@@ -122,12 +121,12 @@ def classify(r, pref):
     if not summer and not student and name not in pref['quant']|pref['high']|pref['medium']:return
     parts=re.split(r'(?:^|\s+)\d+\.\s+',clean(r.get('qualifications'),1800))
     parts=[part.removesuffix('...').strip() for part in parts if len(part.strip())>22]
-    summary=next((part for part in parts if re.search(under,part,re.I)), parts[0] if parts else '')
+    summary=next((part for part in parts if degree_status({'qualifications':part})==BACHELORS), parts[0] if parts else '')
     if len(summary)>236:summary=summary[:233].rsplit(' ',1)[0]+'…'
     if not summary:summary='Check the employer’s requirements and graduation window.'
     url='https://jobright.ai/jobs/info/'+r['id']
     return dict(id='intern-'+r['id'],sourceId=r['id'],company=company,role=title,location=loc,posted=int(r['postedDate']),
-                why=summary,reason=reason,tier=tier,url=url,via='Jobright')
+                why=summary,reason=reason,tier=tier,url=url,via='Jobright',degreeStatus=degree)
 
 def fingerprint(j):
     title=re.sub(r'\b(?:summer|2027|intern|internship|start)\b',' ',j['role'],flags=re.I)
@@ -163,13 +162,16 @@ def merge(feed,rows,clock,warnings):
     return added
 
 def write_feed(board, rows, clock, warnings):
+    return commit(board, lambda feed: merge(feed,rows,clock,warnings))
+
+def commit(board, update):
     fd=os.open(board.parent,os.O_RDONLY)
     try:
         fcntl.flock(fd,fcntl.LOCK_EX)
         if board.is_symlink():raise ValueError('Expected an ordinary board file')
         original=board.read_text()
         feed=read_board(original)
-        added=merge(feed,rows,clock,warnings)
+        added=update(feed)
         payload=json.dumps(feed,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c').replace(chr(8212),r'\u2014')
         head,tail=original.split(START,1)
         updated=head+START+payload+'</script>'+tail.split('</script>',1)[1]
@@ -186,8 +188,36 @@ def write_feed(board, rows, clock, warnings):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--preview',action='store_true',help='Read the feed without changing the board.')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--prepare-review',action='store_true',help='Stage postings for GPT without changing the board.')
+    mode.add_argument('--review-details',metavar='BATCH',help='Show untrusted facts, optionally for selected indices.')
+    mode.add_argument('--apply-review',metavar='BATCH',help='Validate a complete JSON review on stdin and commit it.')
+    parser.add_argument('--rerank',action='store_true',help='Include previously GPT-ranked listings in a new review.')
+    parser.add_argument('indices',type=int,nargs='*')
+    mode.add_argument('--preview',action='store_true',help='Read the feed without changing the board.')
     args=parser.parse_args()
+    if args.rerank and not args.prepare_review:parser.error('--rerank needs --prepare-review')
+    if args.indices and not args.review_details:parser.error('Indices need --review-details')
+    if args.review_details or args.apply_review:
+        import review
+        try:
+            batch=review.load(BOARD,args.review_details or args.apply_review)
+            if args.review_details:
+                review.show(batch,args.indices)
+                return
+            decisions=review.parse(sys.stdin.read(),batch)
+            def apply(feed):
+                pending=review.load(BOARD,batch['token'])
+                if pending!=batch:raise ValueError('Pending batch changed.')
+                return review.merge(feed,batch,decisions)
+            feed,added=commit(BOARD,apply)
+        except (ValueError,RuntimeError) as exc:
+            raise SystemExit('Ranking not applied. '+str(exc)) from exc
+        print(json.dumps(dict(sync=feed['sync'],total=len(feed['jobs']),
+                              newByPriority={label:sum(j['tier']==t for j in added)
+                                             for t,label in enumerate(LABELS)})))
+        if batch['warnings']:raise SystemExit('Partial refresh. Retry '+', '.join(batch['warnings']))
+        return
     feed=read_board(BOARD.read_text())
     clock=time.time()
     previous=feed.get('sync',{}).get('lastSuccess') or clock
@@ -200,6 +230,10 @@ def main():
             print(cat, str(e)[:220],file=sys.stderr);warnings.append(cat)
     if len(warnings)==len(CATEGORIES):
         raise SystemExit('No complete source feeds. Kept the last good board.')
+    if args.prepare_review:
+        import review
+        review.show(review.prepare(BOARD,feed,rows,clock,warnings,args.rerank))
+        return
     if args.preview:added=merge(feed,rows,clock,warnings)
     else:feed,added=write_feed(BOARD,rows,clock,warnings)
     print('Checked',len(rows),'unique roles. Added',len(added),'to',len(feed['jobs']),'total.')
