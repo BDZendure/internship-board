@@ -57,7 +57,10 @@ async function libraryTransaction(change){
           store.put(result,'current')
         }catch(error){problem=error;tx.abort()}
       };
-      tx.oncomplete=()=>resolve(result);
+      tx.oncomplete=()=>{
+        resolve(result);
+        if(change&&mirror&&localQueue&&(share.answers||share.resume))syncProfileMirror()
+      };
       tx.onabort=()=>reject(problem||Error('Could not save. Check available browser storage and try again.'))
     })
   }finally{db.close()}
@@ -80,9 +83,11 @@ function saveFile(blob,name){
   const a=item(null,'a');a.download=name;a.href=URL.createObjectURL(blob);
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
 }
-async function protectMaterials(data,lib){
+function protectMaterials(data,lib){
+  return protectSnapshot(data,{answers:lib.answers,resume:lib.resume?.pdf||null})
+}
+async function protectSnapshot(data,snapshot){
   if(!starter.publicKey||!crypto.subtle)throw Error('Open the original board with the Application materials folder beside it.');
-  const snapshot={answers:lib.answers,resume:lib.resume?.pdf||null};
   const enc=new TextEncoder(),iv=crypto.getRandomValues(new Uint8Array(12));
   const pair=await crypto.subtle.importKey('spki',fromBase64(starter.publicKey),{name:'RSA-OAEP',hash:'SHA-256'},false,['wrapKey']);
   const aes=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);

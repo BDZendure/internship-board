@@ -1,9 +1,10 @@
-// Called by read_queue.py for an opted-in queue only. No network or external packages.
+// Open only the requested kind of local, opted-in materials. No network or external packages.
 'use strict';
 const crypto=require('node:crypto'), fs=require('node:fs'), path=require('node:path');
 try {
   const {materials,...metadata}=JSON.parse(fs.readFileSync(0,'utf8'));
   if(metadata.version!==2 || metadata.files!==true)throw Error();
+  if(process.argv[2]==='--profile'?metadata.purpose!=='autofill':metadata.purpose!==undefined)throw Error();
   const key=crypto.privateDecrypt({
     key:fs.readFileSync(path.join(__dirname,'Application materials','Queue-key.pem')),
     padding:crypto.constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'

@@ -39,7 +39,7 @@ try{
  assert.equal(many('.queueItem').length,data.jobs.length-1);assert.match($('#content').textContent,/before submitting/);
  many('.queueItem input')[1].click();click('Save queue');
  assert.equal(card().lane,4);assert.equal(card().task.state,'draft');assert.equal(card().notes,'PRIVATE');
- assert.match($('#content').textContent,/prepare my queue/);
+ assert.match($('#content').textContent,/prepare my exported queue/);
  const raw=await new Promise(res=>{const fr=new w.FileReader();fr.onload=()=>res(fr.result);fr.readAsText(blob)});
  const saved=JSON.parse(raw);
  assert.equal(saved.roles.length,2);assert.equal(saved.files,false);assert(!raw.includes('PRIVATE'));assert(!raw.includes('https:'));

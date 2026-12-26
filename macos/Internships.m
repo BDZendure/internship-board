@@ -1,5 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import "ResumeReader.m"
+#import <sys/file.h>
+#import <unistd.h>
 #import <WebKit/WebKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -93,6 +95,7 @@ static void installMenus(void) {
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [config.userContentController addUserScript:script];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
     self.web = [[WKWebView alloc] initWithFrame:frame configuration:config];
     self.web.navigationDelegate = self;
@@ -104,6 +107,8 @@ static void installMenus(void) {
     [NSApp activateIgnoringOtherApps:YES];
     [self loadBoard];
 }
+// Only the bundled board may update this fixed, private queue snapshot.
+// Serialize with daily imports and progress writes. Never block the UI on a busy lock.
 - (void)userContentController:(WKUserContentController *)controller
       didReceiveScriptMessage:(WKScriptMessage *)message
                  replyHandler:(void (^)(id, NSString *))reply {
@@ -121,6 +126,33 @@ static void installMenus(void) {
         });
         return;
     }
+    if (![message.name isEqual:@"queueMirror"]) { reply(nil, @"Unknown message"); return; }
+    NSData *data = [message.body dataUsingEncoding:NSUTF8StringEncoding];
+    NSURL *directory = self.board.URLByDeletingLastPathComponent;
+    NSURL *target = [directory URLByAppendingPathComponent:@".queue-mcp.json"];
+    int fd = open(directory.fileSystemRepresentation, O_RDONLY | O_DIRECTORY);
+    if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        if (fd >= 0) close(fd);
+        reply(nil, @"Board busy");
+        return;
+    }
+    BOOL ok;
+    if (!data.length) {
+        ok = unlink(target.fileSystemRepresentation) == 0 || errno == ENOENT;
+    } else {
+        NSURL *temp = [directory URLByAppendingPathComponent:[@".queue-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        int out = open(temp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        ok = NO;
+        if (out >= 0) {
+            NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:out closeOnDealloc:YES];
+            BOOL wrote = [file writeData:data error:nil];
+            ok = [file closeAndReturnError:nil] && wrote &&
+                 rename(temp.fileSystemRepresentation, target.fileSystemRepresentation) == 0;
+            if (!ok) unlink(temp.fileSystemRepresentation);
+        }
+    }
+    close(fd);
+    reply(ok ? @YES : nil, ok ? nil : @"Cannot sync queue");
 }
 - (void)loadBoard {
     [self.web loadFileURL:self.board allowingReadAccessToURL:self.board.URLByDeletingLastPathComponent];

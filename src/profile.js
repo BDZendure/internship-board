@@ -128,7 +128,7 @@ async function openProfile(){
   function edit(){
     save.disabled=saving||editingImport||!changed();
     clear.hidden=editingImport||baseline===JSON.stringify(emptyProfile());
-    feedback(changed()?'Unsaved changes':(macApp?'Only on this Mac':'Only in this browser'))
+    feedback(changed()?'Unsaved changes':share.profile?'MCP sharing on · Settings → Board':(macApp?'Only on this Mac':'Only in this browser'))
   }
   function switchTab(name){
     if(editingImport||saving)return;
@@ -212,7 +212,7 @@ async function openProfile(){
     field(grid,p,'sponsorship','Need sponsorship now or in the future?',bool);
     field(grid,p,'sponsorshipNow','Need sponsorship now?',bool);
     field(grid,p,'sponsorshipFuture','Need sponsorship in the future?',bool);
-    grid=group('Voluntary self-identification','Optional. These answers stay in the profile. Confirm each employer’s wording before sharing.');
+    grid=group('Voluntary self-identification',share.demographics?'Optional. Sharing with MCP is on. Confirm each employer’s wording before sharing.':'Optional. These answers stay in the profile. Confirm each employer’s wording before sharing.');
     const decline='Prefer not to answer';
     field(grid,p,'gender','Gender',['Woman','Man','Nonbinary','Another identity',decline]);
     field(grid,p,'pronouns','Pronouns');
@@ -309,6 +309,7 @@ async function openProfile(){
     saving=true;save.disabled=true;base.inert=true;use.disabled=true;
     try{
       const saved=await profileRecord({revision:record.revision,data:next});
+      if(mirror&&localQueue&&share.profile)syncProfileMirror();
       if(!info.isConnected)return;
       record=saved;data=record.data;baseline=JSON.stringify(data);
       if(next!==data&&baseline===JSON.stringify(emptyProfile()))active='personal';

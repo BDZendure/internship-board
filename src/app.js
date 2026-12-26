@@ -59,7 +59,7 @@ function link(parent,txt,value,cls=''){
 const QUEUE=4;
 const isApplication=n=>n===2||n===QUEUE;
 const lanes=['Unreviewed','Saved','Applied','Dismissed','Queue'],tiers=['High','Medium','Maybe'];
-const taskNames={draft:'Queued',blocked:'Needs input',review:'Ready to review',confirmed:'Submission confirmed'};
+const taskNames={draft:'Queued',preparing:'Preparing',blocked:'Needs input',review:'Ready to review',confirmed:'Submission confirmed'};
 const feed=JSON.parse($('listings').textContent), reports=JSON.parse($('reports').textContent);
 const key='internship-board-v2',oldKey='internships-2027-decisions-1';
 const timestamp=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -100,9 +100,16 @@ function read(){
 let state=read(), chosen=state.selected, undoStack=[], timer, pending=null, drag=null;
 let appliedView=QUEUE;
 const cardFor=id=>state.cards[id]||{};
+/*BRIDGE*/
 function persist(){
   state.selected=chosen;
-  try{localStorage.setItem(key,JSON.stringify(state))}catch{warn('Could not save changes locally. Keep this window open and export a backup from Settings.')}
+  const payload=mirror?queueData():null;
+  try{localStorage.setItem(key,JSON.stringify(state))}
+  catch{
+    syncMirror('');
+    warn('Could not save changes locally. Keep this window open and export a backup from Settings.');return
+  }
+  syncMirror(payload)
 }
 const all=()=>{
   const customLinks=new Set(state.custom.map(j=>cleanUrl(cardFor(j.id).edit?.url||j.url).split('#')[0]));
@@ -112,11 +119,15 @@ const current=()=>all().find(j=>j.id===chosen);
 function applyReports(records){
   const updated=[];
   for(const [id,st] of Object.entries(state.cards)){
-    const task=st.task;
-    if(!task||st.lane!==QUEUE||task.state==='confirmed')continue;
-    const r=records[task.id];
+    if(st.lane!==QUEUE||st.task?.state==='confirmed')continue;
+    const taskId=st.task?.id||st.queueId;
+    if(!taskId||!Object.hasOwn(records,taskId))continue;
+    const task=st.task||{id:taskId,target:'desktop',mode:'review'};
+    const r=records[taskId];
     if(!r||!Number.isSafeInteger(r.sequence)||r.sequence<=(task.sequence||0)||
-       !['blocked','review','confirmed'].includes(r.state)||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))continue;
+       !['preparing','blocked','review','confirmed'].includes(r.state)||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))continue;
+    st.task=task;delete st.queueId;
+    task.step=r.step;task.blocker=r.blocker;
     task.sequence=r.sequence;task.state=r.state;st.changed=Date.now();
     if(r.state==='confirmed'){st.lane=2;st.applied=r.date}
     updated.push(id)
@@ -139,6 +150,7 @@ function undo(){
   const {id,prior,exists,selected}=previous;
   if(!exists&&!feed.jobs.some(j=>j.id===id))state.custom=state.custom.filter(j=>j.id!==id);
   const newNotes=cardFor(id).notes;
+  if(prior.lane===QUEUE&&!prior.task)delete prior.queueId;
   state.cards[id]=prior;if(newNotes!=null)state.cards[id].notes=newNotes;
   setInbox(previous.inboxView);setApplications(previous.appliedView);chosen=selected;matchView(current());refresh();focusCard();flash('Last board change undone')
 }
@@ -158,7 +170,7 @@ function move(id,to,{checked=false,ontoTab=false}={}){
   if(s.task&&j.lane===QUEUE&&to!==2&&!checked){
     popup('Remove from Queue?');
     showTaskTitle(j);
-    item(content,'p','','This stops progress tracking here. Save the updated queue before asking ChatGPT to start. Stop any active task in the chat first.');
+    item(content,'p','','This stops progress tracking here. Stop any active task in the chat first.');
     const tail=item(content,'div','buttons alignEnd');
     button(tail,'Keep in Queue',()=>modal.close());
     button(tail,'Move to '+lanes[to],()=>{modal.close();move(id,to,{checked:true,ontoTab})},null,'primary');return
@@ -168,7 +180,7 @@ function move(id,to,{checked=false,ontoTab=false}={}){
   snapshot(id);
   const st=state.cards[id]={...s,lane:to,changed:Date.now()};
   if(to===2)st.applied=timestamp();else delete st.applied;
-  delete st.task;
+  delete st.task;delete st.queueId;
   if(ontoTab||(j.lane===QUEUE&&to===2)){
     // Keep the working tabs open, including after the last queued role.
     if(chosen===id)chosen=next?.id||null
@@ -179,7 +191,7 @@ function move(id,to,{checked=false,ontoTab=false}={}){
     chosen=id;matchView(current())
   }
   refresh(id);focusCard();
-  const note=to===QUEUE?' · Save the batch with Edit queue':s.task?' · Re-save the queue before starting another batch':'';
+  const note=localQueue?'':to===QUEUE?' · Save the batch with Edit queue':s.task?' · Re-save the queue before starting another batch':'';
   flash(j.company+' moved to '+lanes[to]+note,true)
 }
 const areas=[$('applied'),$('inbox'),$('dismissed')];
@@ -563,7 +575,7 @@ function makeTicket(container,j,land){
   }
   if(j.lane===QUEUE){
     const task=st.task;
-    const stage=!task?'Not exported':task.state==='draft'&&task.batch&&Date.now()-task.batch>86400000?'Export expired':taskNames[task.state];
+    const stage=!task?(localQueue?'Queued':'Not exported'):task.state==='draft'&&task.batch&&Date.now()-task.batch>86400000?'Export expired':taskNames[task.state];
     item(meta,'strong','progress',stage)
   }
   if(j.id===chosen)details(card,j);
@@ -779,6 +791,7 @@ function editor(job){
     const values={company:company.value.trim(),role:role.value.trim(),location:locationField.value.trim(),tier:Number(tier.value),url:canonical,why:why.value.trim(),seen:seen.value};
     snapshot(id);
     if(job){
+      if(canonical!==job.url||values.company!==job.company||values.role!==job.role||values.location!==job.location)delete cardFor(id).queueId;
       if(canonical!==job.url)Object.assign(values,{source:null,via:null,label:null});
       (state.cards[id]??={}).edit={...cardFor(id).edit,...values}
     }else state.custom.push({id,...values});
@@ -812,9 +825,10 @@ function showSync(){
   button(bottom,'Reload board',()=>location.reload(),null,'primary')
 }
 $('listlink').onclick=showSync;
+if(mirror)$('queue').title='Choose roles for your application queue';
 $('queue').onclick=()=>handoff();
 function handoff(focus){
-  const base=popup('Browser queue');
+  const base=popup(localQueue?'Edit queue':'Browser queue');
   const jobs=all().filter(j=>(j.lane<2||j.lane===QUEUE)&&cleanUrl(j.url)&&(!cardFor(j.id).task||cardFor(j.id).task.state==='draft'));
   const ordered=[...sorted(jobs,QUEUE),...sorted(jobs,1),...sorted(jobs,0)];
   if(focus)ordered.sort((a,b)=>Number(b.id===focus.id)-Number(a.id===focus.id));
@@ -822,8 +836,8 @@ function handoff(focus){
     item(base,'p','','No available roles. Choose an unreviewed or saved role with a posting link. For active applications, open View task in Queue.');
     return
   }
-  item(base,'p','','Pick roles for ChatGPT to prepare in its browser. It will pause for your review before submitting each application.');
-  if(ordered.some(j=>j.lane===QUEUE))item(base,'p','muted','Unchecking a queued role returns it to Saved when you save this batch.');
+  item(base,'p','',localQueue?'A connected assistant can read Queue through MCP. Ask it to prepare your applications and pause for review.':'Pick roles for ChatGPT to prepare in its browser. It will pause for your review before submitting each application.');
+  if(ordered.some(j=>j.lane===QUEUE))item(base,'p','muted','Unchecked queued roles return to Saved when you update the selection.');
   const title=item(base,'div','queueTitle');
   const count=item(title,'strong');count.setAttribute('aria-live','polite');
   const clear=button(title,'Clear selection',()=>{for(const row of rows)row.check.checked=false;update()},null,'quiet');
@@ -868,12 +882,32 @@ function handoff(focus){
   const bar=item(base,'div','buttons alignEnd');
   const copy=button(bar,'Copy for chat',copyBatch,'copy');
   const save=button(bar,'Save queue',saveBatch,'bolt','primary');
+  const applyLocal=localQueue?button(bar,'Update queue',updateLocal,'check','primary'):null;
   const selected=()=>rows.filter(r=>r.check.checked);
   function update(){
     const picked=selected(),canSave=feed.boardId&&(files.checked||!picked.some(r=>r.local));
     count.textContent=picked.length+' selected';save.disabled=copy.disabled=clear.disabled=!picked.length;
     save.hidden=!canSave;copy.hidden=files.checked;copy.classList.toggle('primary',!canSave);
-    how.textContent=files.checked?'Save this private queue to Downloads, then say “prepare my queue” here within 24 hours. Keep the Application materials folder on this Mac.':canSave?'Save to Downloads, then say “prepare my queue” in this chat. Only the latest saved queue is used. It expires in 24 hours.':'For custom or edited listings, copy the selection and send it in this chat. This includes the listing links. No files or notes are copied.'
+    if(applyLocal){
+      applyLocal.hidden=files.checked;
+      applyLocal.disabled=!picked.length&&!rows.some(r=>r.job.lane===QUEUE);
+      save.hidden=!files.checked;copy.hidden=true;
+      if(!files.checked){
+        how.textContent='Your selection syncs on this Mac. No download needed. To include private materials, choose the encrypted export above.';
+        return
+      }
+    }
+    how.textContent=files.checked?'Save this private queue to Downloads, then say “prepare my exported queue” within 24 hours. Keep the Application materials folder on this Mac.':canSave?'Save to Downloads, then say “prepare my exported queue” in this chat. Only the latest saved queue is used. It expires in 24 hours.':'For custom or edited listings, copy the selection and send it in this chat. This includes the listing links. No files or notes are copied.'
+  }
+  function updateLocal(){
+    const picked=selected();
+    for(const {job,check} of rows){
+      if(check.checked===(job.lane===QUEUE))continue;
+      const st=state.cards[job.id]={...cardFor(job.id),lane:check.checked?QUEUE:1,changed:Date.now()};
+      delete st.task;delete st.queueId
+    }
+    modal.close();undoStack=[];clearFilters();setApplications(QUEUE);
+    chosen=picked[0]?.job.id||null;refresh();focusCard();flash('Queue updated')
   }
   function batch(){
     const roles=selected().map(({job,id,local})=>{
@@ -890,11 +924,11 @@ function handoff(focus){
   function remember(data){
     const picked=new Set(data.roles.map(r=>r.job));
     for(const {job} of rows)if(job.lane===QUEUE&&!picked.has(job.id)){
-      const st=state.cards[job.id];delete st.task;st.lane=1
+      const st=state.cards[job.id];delete st.task;delete st.queueId;st.lane=1
     }
     for(const row of data.roles){
       const task={id:row.task,target:'desktop',mode:'review',files:data.files,attach:data.attach,state:'draft',batch:data.created};
-      state.cards[row.job]={...cardFor(row.job),lane:QUEUE,task,changed:data.created}
+      state.cards[row.job]={...cardFor(row.job),lane:QUEUE,task,changed:data.created};delete state.cards[row.job].queueId
     }
     undoStack=[];clearFilters();setApplications(QUEUE);chosen=data.roles[0].job;refresh();
     const selectedEl=document.querySelector('.ticket.chosen');if(selectedEl)reveal(selectedEl)
@@ -905,7 +939,7 @@ function handoff(focus){
     item(base,'p','section',data.roles.length+' role'+(data.roles.length===1?'':'s')+' in Queue');
     if(method==='download'){
       item(base,'p','','Check that the queue file is in Downloads. In this conversation, send');
-      item(base,'div','requestLine','prepare my queue');
+      item(base,'div','requestLine','prepare my exported queue');
       item(base,'p','muted',data.files?'Your selected materials are encrypted in the downloaded queue. Keep it private. If the download failed, save the queue again.':'The file contains only IDs, a timestamp and your file preferences. If the download didn’t work, copy the request below and paste it in this chat.')
     }else item(base,'p','',method==='copied'?'Paste the copied request into this chat and send it.':'Copy the selected request and send it in this chat.');
     const fallback=item(base,'textarea');fallback.readOnly=true;fallback.rows=4;
@@ -951,11 +985,17 @@ function handoff(focus){
 function track(j){
   const task=cardFor(j.id).task;
   popup('Application progress');showTaskTitle(j);
+  const stepLabels={sign_in:'Sign in',personal:'Personal information',experience:'Experience',education:'Education',
+    questions:'Application questions',documents:'Documents',disclosures:'Voluntary disclosures',review:'Review'};
+  const reasons={sign_in:'Sign in required',verification:'Verification needed',missing_information:'Missing information',
+    eligibility:'Check eligibility',consent:'Consent needed',duplicate:'Possible duplicate',upload:'Upload needed',site_error:'Website issue'};
+  const checkpoint=[stepLabels[task.step],reasons[task.blocker]].filter(Boolean).join(' · ');
+  if(checkpoint)item(content,'p','muted',checkpoint);
   item(content,'p','section',taskNames[task.state]+' · '+(task.mode==='review'?'Review before submitting':'Submit if complete'));
-  item(content,'p','','Return to the original ChatGPT conversation for the live form, corrections and approval. Open the browser beside this chat with ⌘⇧B. If your selection changed or more than 24 hours passed, save the queue again.');
+  item(content,'p','',localQueue?'Return to the chat that prepared this application to review the form or provide missing information.':'Return to the original ChatGPT conversation for the live form, corrections and approval. Open the browser beside this chat with ⌘⇧B. If your selection changed or more than 24 hours passed, save the queue again.');
   if(task.target==='desktop')item(content,'p','muted','This role stays in Queue until the employer confirms submission. Press ↓ twice on the card to mark it applied yourself.');
   function setStage(stage){
-    state.cards[j.id].task.state=stage;modal.close();refresh();flash('Status updated')
+    state.cards[j.id].task.state=stage;delete task.step;delete task.blocker;modal.close();refresh();flash('Status updated')
   }
   const actions=item(content,'div','buttons');button(actions,'Needs input',()=>setStage('blocked'));button(actions,'Ready to review',()=>setStage('review'));
   if(task.state==='draft')button(actions,'Edit queue',()=>handoff(j));
@@ -964,6 +1004,38 @@ function track(j){
   const bottom=item(content,'div','buttons alignEnd');
   button(bottom,'Move to Saved',()=>{modal.close();move(j.id,1,{checked:true})});
   button(bottom,'Confirmed applied',()=>{modal.close();move(j.id,2,{checked:true})},'check','primary')
+}
+function workdayLink(raw){
+  const link=cleanUrl(raw);
+  if(!link)return '';
+  const u=new URL(link);
+  if(u.port||!/^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com$/.test(u.hostname)||
+     !/^\/([^/]+\/)?[^/]+\/job\/[^/]+(\/[^/]+)*$/.test(u.pathname))return '';
+  u.search='';u.hash='';
+  return u.href
+}
+function portalLink(raw){
+  const workday=workdayLink(raw);
+  if(workday)return workday;
+  const link=cleanUrl(raw);
+  if(!link)return '';
+  const u=new URL(link);
+  if(u.port)return '';
+  const green=['boards.greenhouse.io','job-boards.greenhouse.io'].includes(u.hostname)&&/^\/[\w.-]+\/jobs\/\d+\/?$/.test(u.pathname);
+  const lever=u.hostname==='jobs.lever.co'&&/^\/[\w.-]+\/[\w-]+(\/apply)?\/?$/.test(u.pathname);
+  const ashby=u.hostname==='jobs.ashbyhq.com'&&/^\/[\w.-]+\/[\w-]+(\/application)?\/?$/.test(u.pathname);
+  return green||lever||ashby?u.origin+u.pathname:''
+}
+async function queuedResume(url){
+  const match=()=>{
+    if(!localQueue||!share.resume||!url||portalLink(url)!==url)return false;
+    const jobs=JSON.parse(queueData()).roles.filter(r=>r.application_url===url);
+    return jobs.length===1&&['draft','preparing','blocked'].includes(jobs[0].status)&&jobs[0].task_id
+  };
+  const id=match();
+  if(!id)return null;
+  const library=await libraryTransaction();
+  return id===match()?library.resume?.pdf||null:null
 }
 function keyboardHelp(){settings('shortcuts')}
 function settings(view='account'){
@@ -994,12 +1066,13 @@ function renderShortcuts(content){
     keys.forEach(k=>item(right,'kbd','',k))
   }
   item(content,'p','section','Column layout');
-  item(content,'p','','Switch tabs in place. Click the active side tab or the swap icon to bring that column to the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. '+'Use Edit queue to save the batch.');
+  item(content,'p','','Switch tabs in place. Click the active side tab or the swap icon to bring that column to the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. '+(localQueue?'The local MCP queue updates automatically.':'Use Edit queue to save the batch.'));
   button(content,'Reset layout',()=>{
     modal.close();order=areas.slice();preferred=defaultSplits.slice();arrange();saveLayout();setApplications(QUEUE,false);selectView(0)
   });
 }
 function boardPreferences(content){
+  mirrorSettings(content);
   item(content,'h3','','Board data');
   item(content,'p','','Move decisions, notes, layout and optional documents between the browser and Mac app.');
   const actions=item(content,'div','buttons');
@@ -1076,7 +1149,7 @@ if(reportCount)flash('Updated '+reportCount+' browser task'+(reportCount===1?'':
 // File-backed pages cannot fetch adjacent JSON consistently. Load the small,
 // local progress script only when this browser has tracked applications.
 let progressInFlight=false;
-const hasActiveTasks=()=>Object.values(state.cards).some(st=>st.lane===QUEUE&&st.task);
+const hasActiveTasks=()=>Object.values(state.cards).some(st=>st.lane===QUEUE&&(st.task||st.queueId));
 function progressBusy(){
   return document.hidden||modal.open||openMenu||drag||resizing||pending||
     document.activeElement?.matches('textarea,[contenteditable=true]')

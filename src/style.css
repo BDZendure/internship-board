@@ -496,6 +496,12 @@ dialog.profileDialog{width:min(735px,96vw);padding:0;overflow:hidden;max-height:
 @media(max-width:445px){.profileCount{display:none}.brand{padding-right:184px}.toolbar #profile{display:none}.profileImport .icon{display:none}}
 @media(max-width:369px){.profileDialog .profileTabs{gap:10px}.profileTabs button.quiet{font-size:11.5px}.brand{padding-right:150px}}
 
+.mcpOptions{padding-left:16px;border-left:2px solid var(--line);margin:0 0 18px 6px}
+.mcpOptional{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mcpOptional .mode{margin:1px 0 6px;font-size:12px}
+#mcpSync{font-size:12px}
+@media(max-width:530px){.mcpOptional{grid-template-columns:1fr;gap:2px}}
+
 .settingsTabs button.quiet{white-space:nowrap}
 .settingsPanel.screeningDialog{padding:0}
 .settingsPanel.screeningDialog .profileBody{height:min(510px,calc(94dvh - 205px));margin:0 -8px;padding:6px 8px 14px}

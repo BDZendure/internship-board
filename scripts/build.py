@@ -24,7 +24,7 @@ def data_block(name, value):
 def render(feed, reports):
     src = ROOT / 'src'
     ui = (src / 'app.js').read_text(encoding='utf-8')
-    for module in ('materials', 'profile', 'dropdowns', 'transfer'):
+    for module in ('materials', 'profile', 'dropdowns', 'transfer', 'bridge'):
         marker = f'/*{module.upper()}*/'
         if ui.count(marker) != 1:
             raise ValueError('Missing module placeholder ' + marker)
@@ -67,7 +67,7 @@ def build(folder, initial=None):
         rubric = folder / 'Ranking.md'
         if not rubric.exists():
             write_atomic(rubric, (ROOT / 'config/Ranking.md').read_text(encoding='utf-8'))
-        for name in ('sync.py', 'review.py', 'eligibility.py', 'read_queue.py', 'open_materials.cjs', 'board_status.py', 'Browser.md'):
+        for name in ('sync.py', 'review.py', 'eligibility.py', 'read_queue.py', 'open_materials.cjs', 'board_status.py', 'queue_mcp.py', 'Browser.md'):
             write_atomic(folder / name, (ROOT / 'helpers' / name).read_text(encoding='utf-8'))
         write_atomic(board, html, previous)
         publish(board, html, reports)
