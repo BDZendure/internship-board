@@ -29,3 +29,10 @@ node_modules/
 /tests/preview/
 /tests/*-sandbox-*/
 /tests/fixture-*/
+.queue-mcp.json
+.pending-ranking.json
+.screening.json
+internship-resume-*/
+login.json
+internship-fetch.rules
+/.codex/config.toml
