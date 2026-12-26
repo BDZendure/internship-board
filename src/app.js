@@ -4,7 +4,10 @@ const macApp=window.internshipsMac===true;
 const savedHere=macApp?'Saved on this Mac':'Saved in this browser';
 if(macApp)$('storage').lastChild.textContent=savedHere;
 const icons={
-  settings:'M10 2h4l.55 2.42 2.06.86 2.1-1.33 2.82 2.83-1.32 2.1.85 2.06L23 11.5v1l-1.94.56-.85 2.06 1.32 2.1-2.82 2.83-2.1-1.33-2.06.86L14 22h-4l-.55-2.42-2.06-.86-2.1 1.33-2.82-2.83 1.32-2.1-.85-2.06L1 12.5v-1l1.94-.56.85-2.06-1.32-2.1 2.82-2.83 2.1 1.33 2.06-.86Z M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0',
+  person:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2Z',
+  gear:'M10 2h4l.55 2.42 2.06.86 2.1-1.33 2.82 2.83-1.32 2.1.85 2.06L23 11.5v1l-1.94.56-.85 2.06 1.32 2.1-2.82 2.83-2.1-1.33-2.06.86L14 22h-4l-.55-2.42-2.06-.86-2.1 1.33-2.82-2.83 1.32-2.1-.85-2.06L1 12.5v-1l1.94-.56.85-2.06-1.32-2.1 2.82-2.83 2.1 1.33 2.06-.86Z M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0',
+  lock:'M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  files:'M8 2h8l5 5v10a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z M15 2v6h6 M10.5 11h7m-7 3h5 M3 6v14a2 2 0 0 0 2 2h12',
   document:'M5 2h9l5 5v15H5Z M14 2v6h5 M8 12h8m-8 4h6',
   download:'M12 3v12m-5-5 5 5 5-5 M4 15v6h16v-6',
   approved:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7.5 12l3 3 6-6',
@@ -434,7 +437,7 @@ window.addEventListener('resize',()=>{
     isSinglePane=narrow();
     const buttons=document.querySelector('.ticket.chosen .moveButtons');
     if(buttons&&current())drawMoveButtons(buttons,current());
-    if(modal.open&&$('modalTitle').textContent==='Keyboard shortcuts')keyboardHelp()
+    if(modal.open&&$('shortcutsTab')?.getAttribute('aria-pressed')==='true')keyboardHelp()
   }
 });
 function syncMobile(){
@@ -735,6 +738,7 @@ modal.onclose=()=>{canLeave=null;dismissMenu();unpreview();content.replaceChildr
 modal.addEventListener('scroll',dismissMenu);
 function startTaskId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')}
 /*MATERIALS*/
+/*PROFILE*/
 /*TRANSFER*/
 function editor(job){
   const base=popup(job?'Edit role':'Add role');
@@ -841,7 +845,7 @@ function handoff(focus){
   const files=item(reuse,'input');files.type='checkbox';
   const caption=item(reuse,'span');
   item(caption,'strong','','Use my application materials');
-  const fileInfo=item(caption,'span','muted','Loading Settings…');
+  const fileInfo=item(caption,'span','muted','Loading documents…');
   files.disabled=true;
   let library=null;
   libraryTransaction().then(saved=>{
@@ -852,8 +856,8 @@ function handoff(focus){
     files.disabled=!canUse||missing;
     fileInfo.textContent=missing?'Keep the Application materials folder beside this board.':canUse?
       (saved.resume?saved.resume.name+' · ':'')+countText(saved.answers.length,'saved answer')+'. Include an encrypted copy in this queue for drafting.' :
-      'Open Settings to add a PDF or save an answer.'
-  }).catch(()=>{fileInfo.textContent='Local materials unavailable. Check Settings.'});
+      'Open Documents to add a PDF or save an answer.'
+  }).catch(()=>{fileInfo.textContent='Local materials unavailable. Check Documents.'});
   const upload=item(base,'label','mode');upload.hidden=true;
   const attach=item(upload,'input');attach.type='checkbox';
   const scope=item(upload,'span');
@@ -928,10 +932,10 @@ function handoff(focus){
     try{
       let packet=data;
       if(data.files){
-        if(!library||(!library.resume&&!library.answers.length))throw Error('Select materials in Settings first.');
+        if(!library||(!library.resume&&!library.answers.length))throw Error('Select materials in Documents first.');
         for(const el of base.querySelectorAll('input,button'))el.disabled=true;
         const current=await libraryTransaction();
-        if(current.revision!==library.revision)throw Error('Settings changed. Reopen the queue to use the latest materials.');
+        if(current.revision!==library.revision)throw Error('Documents changed. Reopen the queue to use the latest materials.');
         packet={...data,materials:await protectMaterials(data,library)};
         if(!modal.open||!base.contains(save))return
       }
@@ -961,30 +965,64 @@ function track(j){
   button(bottom,'Move to Saved',()=>{modal.close();move(j.id,1,{checked:true})});
   button(bottom,'Confirmed applied',()=>{modal.close();move(j.id,2,{checked:true})},'check','primary')
 }
-function keyboardHelp(){
-  popup('Keyboard shortcuts');
+function keyboardHelp(){settings('shortcuts')}
+function settings(view='account'){
+  popup('Settings');modal.classList.add('preferences');
+  const nav=item(content,'div','settingsNav settingsTabs');
+  nav.setAttribute('role','group');nav.setAttribute('aria-label','Settings sections');
+  for(const [name,title,symbol] of [['account','Accounts','lock'],['shortcuts','Shortcuts','keys'],['board','Board','inbox']]){
+    const tab=button(nav,title,()=>{
+      if(name===view||(canLeave&&!canLeave()))return;
+      canLeave=null;
+      settings(name);$(name+'Tab').focus({preventScroll:true})
+    },symbol,'quiet');
+    tab.id=name+'Tab';tab.setAttribute('aria-pressed',String(name===view))
+  }
+  const panel=item(content,'div','settingsPanel');
+  if(view==='shortcuts')return renderShortcuts(panel);
+  if(view==='board')return boardPreferences(panel);
+  const profileLink=button(panel,'Autofill profile',openProfile,'person','solid');
+  profileLink.title='Personal info, employment, experience and education';
+
+}
+function renderShortcuts(content){
   item(content,'p','','Press an arrow once to preview, then again to move. Press Esc to cancel. Drop a role on a tab such as Saved or Applied to send it there without switching views. Dropping in the column uses its open tab.');
   const arrows=Object.keys(arrowSymbols).map(key=>actionFor(current(),key)).filter(Boolean)
     .map(({symbol,label})=>[label,[symbol,symbol]]);
-  for(const [txt,keys] of [['Previous / next role',['K','J']],...arrows,['Switch Unreviewed and Saved',['S']],['Switch Applied and Queue',['Q']],['Return to Unreviewed',['U']],['Browser queue / view task',['G']],['Search',['/']],['Undo a board change',['⌘ or Ctrl','Z']]]){
+  for(const [txt,keys] of [['Previous / next role',['K','J']],...arrows,['Switch Unreviewed and Saved',['S']],['Switch Applied and Queue',['Q']],['Return to Unreviewed',['U']],['Browser queue / view task',['G']],['Search',['/']],['Keyboard shortcuts',['?']],...(macApp?[['Settings',['⌘',',']]]:[]),['Undo a board change',['⌘ or Ctrl','Z']]]){
     const row=item(content,'div','keyRow',txt),right=item(row,'span');
     keys.forEach(k=>item(right,'kbd','',k))
   }
   item(content,'p','section','Column layout');
-  item(content,'p','','Switch tabs in place. Click the active side tab or its swap icon to bring that column to the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. Use Edit queue to save the batch.');
+  item(content,'p','','Switch tabs in place. Click the active side tab or the swap icon to bring that column to the middle. Drag the dividers to resize, or focus a divider and use the arrow keys. Double-click either divider to reset widths. Left and Right move a role one column at a time, into the active tab of the neighboring column. At either edge, the outward arrow does nothing. Down marks a queued role applied. Elsewhere, it saves or unsaves the role. Moving a role into Queue adds it to your selection. '+'Use Edit queue to save the batch.');
   button(content,'Reset layout',()=>{
     modal.close();order=areas.slice();preferred=defaultSplits.slice();arrange();saveLayout();setApplications(QUEUE,false);selectView(0)
   });
+}
+function boardPreferences(content){
+  item(content,'h3','','Board data');
+  item(content,'p','','Move decisions, notes, layout and optional documents between the browser and Mac app.');
+  const actions=item(content,'div','buttons');
+  const transfer=button(actions,'Transfer board',async()=>{
+    transfer.disabled=true;
+    try{
+      const library=await libraryTransaction();
+      if(!modal.open||!transfer.isConnected)return;
+      const area=popup('Transfer board');
+      transferScreen(area,library,()=>settings('board'))
+    }catch{if(transfer.isConnected)err.textContent='Could not open local storage. Reopen this board and try again.'}
+    finally{transfer.disabled=false}
+  },'swap');
+  const err=item(content,'div','prefError');err.setAttribute('role','alert');
   item(content,'p','section','About this board');
   button(content,'Daily listings and ranking',showSync,'calendar');
   item(content,'p','','First seen is the day a role was added here. Filters apply across columns. Moving a card only changes your tracker. Starting, approving or stopping an application happens in ChatGPT.');
-  item(content,'p','muted',savedHere+'. Use Settings → Transfer board to move notes, decisions and optional application materials between the Mac app and browser.');
-  button(content,'Export records',()=>{
+  button(actions,'Export records',()=>{
     const json=JSON.stringify(all().map(j=>({...j,status:lanes[j.lane],notes:cardFor(j.id).notes||'',applied:cardFor(j.id).applied||null,progress:taskNames[cardFor(j.id).task?.state]||null})),null,2);
     const a=item(null,'a');a.download='internships-'+timestamp()+'.json';a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)
   });
 }
-$('help').onclick=keyboardHelp;
+$('settings').onclick=()=>settings();
 function filterChanged(){
   chosen=null;refresh();
   if(!current()&&$('search').value.trim()){

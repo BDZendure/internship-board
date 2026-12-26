@@ -36,9 +36,9 @@ function make(mac=false){
   await b.restoreSnapshot(other,1);
   const saved=JSON.parse(JSON.stringify(await b.libraryTransaction()));
   assert.deepEqual(saved,{...lib,revision:1});
-  await b.settings();
+  b.settings('board');
   const buttons=()=>Array.from(b.document.querySelectorAll('dialog button'));
-  buttons().find(t=>t.textContent==='Transfer board').click();
+  await buttons().find(t=>t.textContent==='Transfer board').onclick();
   const picker=b.document.querySelector('#content input[type=file]');
   Object.defineProperty(picker,'files',{value:[{size:plain.length,text:async()=>plain}]});
   await picker.onchange();

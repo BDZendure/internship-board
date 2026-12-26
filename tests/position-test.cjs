@@ -87,7 +87,7 @@ go(2);$('#applied .swap').click();go(3);go(0);
 assert.equal($('#dismissed .cue').textContent,'Drag here or press←←');
 assert.equal($('#applied .cue').textContent,'Drag here or press→→');
 assert.equal(many('.divider span').length,0);assert.equal(many('.divider').length,2);
-$('#help').click();assert(many('.keyRow').some(e=>e.textContent==='Dismiss←←'));assert(many('.keyRow').some(e=>e.textContent==='Mark applied→→'));$('#close').click();
+$('#settings').click();$('#shortcutsTab').click();assert(many('.keyRow').some(e=>e.textContent==='Dismiss←←'));assert(many('.keyRow').some(e=>e.textContent==='Mark applied→→'));$('#close').click();
 function resize(n){w.innerWidth=n;w.dispatchEvent(new w.Event('resize'))}
 resize(390);assert.equal($('#leftHint').textContent,'Mark applied');assert.equal($('.chosen .moveBtn').dataset.to,'2');
 resize(1280);assert.equal($('#leftHint').textContent,'Dismiss');assert.equal($('.chosen .moveBtn').dataset.to,'3');

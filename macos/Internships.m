@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import "ResumeReader.m"
 #import <WebKit/WebKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -45,10 +46,10 @@ static void installMenus(void) {
     addCommand(window, @"Minimize", @selector(performMiniaturize:), @"m");
     addCommand(window, @"Zoom", @selector(performZoom:), @"");
     NSMenu *help = addMenu(@"Help");
-    addCommand(help, @"Keyboard Shortcuts and Data", @selector(showHelp:), @"/");
+    addCommand(help, @"Keyboard Shortcuts", @selector(showHelp:), @"/");
 }
 
-@interface BoardApp : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+@interface BoardApp : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply>
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) WKWebView *web;
 @property(nonatomic, copy) NSURL *board;
@@ -92,6 +93,7 @@ static void installMenus(void) {
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [config.userContentController addUserScript:script];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
     self.web = [[WKWebView alloc] initWithFrame:frame configuration:config];
     self.web.navigationDelegate = self;
     self.web.UIDelegate = self;
@@ -102,10 +104,30 @@ static void installMenus(void) {
     [NSApp activateIgnoringOtherApps:YES];
     [self loadBoard];
 }
+- (void)userContentController:(WKUserContentController *)controller
+      didReceiveScriptMessage:(WKScriptMessage *)message
+                 replyHandler:(void (^)(id, NSString *))reply {
+    NSURL *source = message.frameInfo.request.URL;
+    if (message.webView != self.web || !message.frameInfo.isMainFrame || !source.isFileURL ||
+        ![source.path isEqualToString:self.board.path] || ![message.body isKindOfClass:NSString.class]) {
+        reply(nil, @"Invalid board");
+        return;
+    }
+    if ([message.name isEqual:@"resumeText"]) {
+        NSString *encoded=message.body;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+            NSString *text=ResumeText(encoded);
+            dispatch_async(dispatch_get_main_queue(),^{reply(text,text?nil:@"Could not read résumé");});
+        });
+        return;
+    }
+}
 - (void)loadBoard {
     [self.web loadFileURL:self.board allowingReadAccessToURL:self.board.URLByDeletingLastPathComponent];
 }
 - (void)performBoardAction:(NSString *)script {
+    if (self.window.attachedSheet) return;
+    [self.window makeKeyAndOrderFront:nil];
     [self.web evaluateJavaScript:[@"if(!document.querySelector('dialog[open]')) " stringByAppendingString:script] completionHandler:nil];
 }
 - (void)reloadBoard:(id)sender {
@@ -115,7 +137,7 @@ static void installMenus(void) {
     }];
 }
 - (void)showSettings:(id)sender { [self performBoardAction:@"document.getElementById('settings').click()"]; }
-- (void)showHelp:(id)sender { [self performBoardAction:@"document.getElementById('help').click()"]; }
+- (void)showHelp:(id)sender { [self performBoardAction:@"keyboardHelp()"]; }
 - (void)newRole:(id)sender { [self performBoardAction:@"document.getElementById('add').click()"]; }
 - (void)editQueue:(id)sender { [self performBoardAction:@"document.getElementById('queue').click()"]; }
 - (void)searchRoles:(id)sender { [self performBoardAction:@"document.getElementById('search').focus()"]; }

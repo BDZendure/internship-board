@@ -68,5 +68,5 @@ for(const width of [741,820,930,1200,1500,2000]){
 resize(390);go(3);assert.equal(order(),'inbox/applied/dismissed');assert.equal($('#dismissed .cards').hidden,false);assert($('#inbox .cards').hidden);
 resize(1280);assert.deepEqual(positions(),[466,882]);
 many('.divider')[1].dispatchEvent(new w.Event('dblclick'));assert.deepEqual(positions(),[333,947]);assert.deepEqual(counts(),[total-1,0,1,0]);
-$('#help').click();click('Reset layout');assert.equal($('#applied').dataset.lane,'4');assert.equal(order(),'applied/inbox/dismissed');assert.deepEqual(positions(),[333,947]);assert.deepEqual(counts(),[total-1,0,1,0]);
+$('#settings').click();$('#shortcutsTab').click();click('Reset layout');assert.equal($('#applied').dataset.lane,'4');assert.equal(order(),'applied/inbox/dismissed');assert.deepEqual(positions(),[333,947]);assert.deepEqual(counts(),[total-1,0,1,0]);
 w.close();console.log('PASS: empty/populated swaps, Saved, focus, independent widths, resizing limits, Escape rollback, keyboard, reload, small screens, resets and unchanged statuses.');

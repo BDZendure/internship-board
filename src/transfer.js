@@ -51,7 +51,7 @@ async function restoreSnapshot(data,revision){
   }
 }
 function transferScreen(base,library,back){
-  item(base,'p','','The Mac app and browser save decisions separately. Export here, then import the file in Settings on the other board.');
+  item(base,'p','','The Mac app and browser save decisions separately. Export here, then import the file under Settings → Board on the other board.');
   item(base,'p','section','Export a copy');
   item(base,'p','muted','Includes statuses, queue tracking, notes, custom roles and column layout. Keep the JSON file private. It is unencrypted.');
   const option=item(base,'label','autoCheck'),include=item(option,'input');include.type='checkbox';

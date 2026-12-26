@@ -43,7 +43,7 @@ const tmp=fs.mkdtempSync(__dirname+'/settings-sandbox-');
 const read=(prepare=true,created=null)=>JSON.parse(execFileSync('python3',['-c',"import read_queue, json, sys; from pathlib import Path; print(json.dumps(read_queue.resolve(root=Path(sys.argv[1]),downloads=Path(sys.argv[1]),prepare="+(prepare?'True':'False')+",created="+(created||'None')+")))",tmp],{cwd:preview,stdio:'pipe'}));
 const rawFile=async()=>await new Promise(res=>{const fr=new w.FileReader();fr.onload=()=>res(fr.result);fr.readAsText(blob)});
 async function openSettings(){
- $('#settings').click();await wait(()=>$('.resumeBox'))
+ $('#documents').click();await wait(()=>$('.resumeBox'))
 }
 const choose=bytes=>{
  const inp=$('.resumeBox input');

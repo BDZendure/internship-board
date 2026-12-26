@@ -51,7 +51,7 @@ async function libraryTransaction(change){
         try{
           const old=req.result||startLibrary();
           if(!change){result=old;return}
-          if(change.revision!==old.revision)throw Error('Settings changed in another tab. Reopen Settings to load the new version.');
+          if(change.revision!==old.revision)throw Error('Documents changed in another tab. Reopen Documents to load the new version.');
           if(answerText(change.answers).length>answerLimit)throw Error('Answer library is too large. Shorten your import.');
           result={...change,revision:old.revision+1};
           store.put(result,'current')
@@ -90,8 +90,8 @@ async function protectMaterials(data,lib){
   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(JSON.stringify(data))},aes,enc.encode(JSON.stringify(snapshot)));
   return {key:toBase64(new Uint8Array(wrapped)),iv:toBase64(iv),body:toBase64(new Uint8Array(cipher))}
 }
-async function settings(){
-  const base=popup('Settings');modal.classList.add('preferences');
+async function documents(){
+  const base=popup('Documents');modal.classList.add('preferences');
   const busy=item(base,'p','muted','Loading your materials…');
   let lib;
   try{lib=await libraryTransaction()}catch{
@@ -125,8 +125,9 @@ async function settings(){
     return input
   }
   function home(message=''){
-    reset('Settings');
+    reset('Documents');
     const row=item(base,'div','prefHeading');item(row,'h3','','Résumé');
+    button(row,'Autofill profile',openProfile,'person','quiet documentProfile')
     const pdf=lib.resume;
     const file=item(base,'div','resumeBox');file.append(icon('document'));
     const desc=item(file,'div','fileDesc');
@@ -135,7 +136,7 @@ async function settings(){
     const fileInput=item(file,'input');fileInput.type='file';fileInput.accept='.pdf,application/pdf';fileInput.hidden=true;fileInput.setAttribute('aria-label','Résumé PDF');
     if(pdf){
       button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download résumé');
-      button(file,'',()=>{if(confirm('Remove this résumé from Settings? Earlier queue downloads stay unchanged.'))commit({resume:null},err,'Résumé removed.')},'x','quiet','Remove résumé')
+      button(file,'',()=>{if(confirm('Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit({resume:null},err,'Résumé removed.')},'x','quiet','Remove résumé')
     }
     const choose=button(file,pdf?'Replace':'Choose PDF',()=>fileInput.click(),null,'solid');
     const err=errorLine();
@@ -189,7 +190,6 @@ async function settings(){
     const info=item(end,'div');
     const notice=item(info,'div','prefNotice',message);notice.setAttribute('role','status');
     item(info,'div','muted',savedHere+'. Include in a queue only when you choose.');
-    button(end,'Transfer board',()=>{reset('Transfer board');transferScreen(base,lib,()=>home())},'swap','quiet');
     const exportBtn=button(end,'Export answers',()=>saveFile(new Blob([answerText(lib.answers)],{type:'text/markdown;charset=utf-8'}),'My answers.md'),'download','quiet');
     exportBtn.disabled=!lib.answers.length
   }
@@ -254,4 +254,4 @@ async function settings(){
   }
   home()
 }
-$('settings').onclick=settings;
+$('documents').onclick=documents;
