@@ -1,4 +1,6 @@
 #import <Cocoa/Cocoa.h>
+#import "PortalLogins.m"
+#import "Workday.m"
 #import "Screening.m"
 #import "ResumeReader.m"
 #import <sys/file.h>
@@ -56,6 +58,7 @@ static void installMenus(void) {
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) WKWebView *web;
 @property(nonatomic, copy) NSURL *board;
+@property(nonatomic,strong) NSMutableSet<WorkdayWindow *> *workdayWindows;
 @end
 
 @implementation BoardApp
@@ -97,8 +100,11 @@ static void installMenus(void) {
     WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [config.userContentController addUserScript:script];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"portalLogins"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workdayWindow"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"screening"];
+    self.workdayWindows=[NSMutableSet set];
     self.web = [[WKWebView alloc] initWithFrame:frame configuration:config];
     self.web.navigationDelegate = self;
     self.web.UIDelegate = self;
@@ -129,6 +135,34 @@ static void installMenus(void) {
             NSString *text=ResumeText(encoded);
             dispatch_async(dispatch_get_main_queue(),^{reply(text,text?nil:@"Could not read résumé");});
         });
+        return;
+    }
+    // The dashboard can launch a separate window, never trigger its account buttons.
+    if ([message.name isEqual:@"workdayWindow"]) {
+        NSURL *job=[NSURL URLWithString:message.body];
+        if (!PortalApplication(job)) { reply(nil,@"Expected a supported job URL");return; }
+        for (WorkdayWindow *portal in self.workdayWindows) {
+            if ([portal.job isEqual:job]) {
+                [portal.window makeKeyAndOrderFront:nil];reply(@YES,nil);return;
+            }
+        }
+        WorkdayWindow *portal=[WorkdayWindow new];
+        [self.workdayWindows addObject:portal];
+        __weak BoardApp *owner=self;
+        portal.closed=^(WorkdayWindow *closed){[owner.workdayWindows removeObject:closed];};
+        portal.profileSource=self.web;
+        portal.boardURL=self.board;
+        [portal show:job];
+        reply(@YES,nil);return;
+    }
+    // No credentials go through the dashboard or its queue.
+    if ([message.name isEqual:@"portalLogins"]) {
+        if (![message.body isEqual:@"open"] || self.window.attachedSheet) {
+            reply(nil, @"Cannot open login editor");
+            return;
+        }
+        [[PortalLogins new] showFor:self.window];
+        reply(@YES, nil);
         return;
     }
     if (![message.name isEqual:@"queueMirror"]) { reply(nil, @"Unknown message"); return; }

@@ -594,6 +594,7 @@ function details(card,j){
   if(j.source)link(summary,j.label+' ↗',j.source);
   const actions=item(detail,'div','actions');
   const a=link(actions,j.via?'Open '+j.via:'Open listing',j.url,'btn solid');a?.append(icon('external'));
+  if(j.lane===QUEUE&&workdayBridge())button(actions,'Portal…',()=>openWorkday(j),'external','quiet','Open application portal');
   const notesBox=item(detail,'div','notes');notesBox.hidden=true;
   const notes=item(notesBox,'textarea');notes.id='notes';notes.setAttribute('aria-label','Your notes');
   notes.placeholder='Referral, deadline, essay ideas…';notes.value=st.notes||'';
@@ -1008,6 +1009,7 @@ function track(j){
   button(bottom,'Move to Saved',()=>{modal.close();move(j.id,1,{checked:true})});
   button(bottom,'Confirmed applied',()=>{modal.close();move(j.id,2,{checked:true})},'check','primary')
 }
+function workdayBridge(){return macApp&&window.webkit?.messageHandlers?.workdayWindow}
 function workdayLink(raw){
   const link=cleanUrl(raw);
   if(!link)return '';
@@ -1040,6 +1042,40 @@ async function queuedResume(url){
   const library=await libraryTransaction();
   return id===match()?library.resume?.pdf||null:null
 }
+function openWorkday(job){
+  const panel=popup('Open application portal');
+  if(job)item(panel,'strong','taskRole',job.company+' · '+job.role);
+  const key=job&&('workday-link-'+feed.boardId+'-'+job.id);
+  let previous='';
+  if(key)try{previous=localStorage.getItem(key)||''}catch{}
+  item(panel,'p','','Use the direct Workday, Greenhouse, Lever or Ashby job link. Attach résumé can send your saved PDF to that page. Verify the employer and role first.');
+  const form=item(panel,'form'),label=item(form,'label','field');
+  item(label,'span','formLabel','Application link');
+  const field=item(label,'input');field.id='workdayUrl';field.type='url';field.autocomplete='off';field.required=true;
+  field.placeholder='https://…myworkdayjobs.com/…/job/…';
+  field.value=portalLink(previous)||portalLink(job?.url);
+  const notice=item(form,'p','muted');notice.setAttribute('role','status');
+  const buttons=item(form,'div','buttons alignEnd');
+  button(buttons,'Cancel',()=>modal.close());
+  const launch=button(buttons,'Open application',null,'external','solid');launch.type='submit';
+  function check(){
+    const url=portalLink(field.value);
+    launch.disabled=!url;
+    notice.textContent=url?new URL(url).hostname:field.value?'Enter a supported HTTPS job link.':'Tracking parameters will be removed.'
+  }
+  field.oninput=check;check();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const url=portalLink(field.value);if(!url||launch.disabled)return;
+    launch.disabled=true;
+    try{
+      await workdayBridge().postMessage(url);
+      if(key)try{localStorage.setItem(key,url);persist()}catch{}
+      if(form.isConnected)modal.close()
+    }catch{notice.textContent='Could not open that application link. Check the address and try again.';launch.disabled=false}
+  };
+  field.focus()
+}
 function keyboardHelp(){settings('shortcuts')}
 function settings(view='account'){
   popup('Settings');modal.classList.add('preferences');
@@ -1063,7 +1099,26 @@ function settings(view='account'){
   if(view==='board')return boardPreferences(panel);
   const profileLink=button(panel,'Autofill profile',openProfile,'person','solid');
   profileLink.title='Personal info, employment, experience and education';
-
+  item(panel,'h3','','Shared login');
+  const manager=macApp&&window.webkit?.messageHandlers?.portalLogins;
+  if(manager){
+    item(panel,'p','','Use one email and password across job portals. This Mac stores the login unencrypted. Apps running as you can read it.');
+    const row=item(panel,'div','buttons');
+    const launch=button(row,'Edit login',async()=>{
+      launch.disabled=true;err.textContent='';
+      try{await manager.postMessage('open')}
+      catch{err.textContent='Could not open the login editor. Reopen the Mac app and try again.'}
+      finally{launch.disabled=false}
+    },'lock','solid');
+    launch.id='manageLogins';
+    const err=item(panel,'div','prefError');err.setAttribute('role','alert')
+  }else{
+    item(panel,'p','',macApp?'Quit and reopen the updated Mac app to manage the shared login.':'Open the Internships Mac app to save your login. This page cannot store passwords.')
+  }
+  const privacy=item(panel,'div','signInNote');
+  item(privacy,'strong','','Using your login');
+  item(privacy,'p','','Choose Portal on a queued role. Check the employer, then choose Sign in or Create account. Complete any verification in that window and review the application before submitting.');
+  item(privacy,'span','muted','ChatGPT’s browser has a separate session. The board keeps your login out of the queue and exports.')
 }
 function renderShortcuts(content){
   item(content,'p','','Press an arrow once to preview, then again to move. Press Esc to cancel. Drop a role on a tab such as Saved or Applied to send it there without switching views. Dropping in the column uses its open tab.');
@@ -1082,7 +1137,7 @@ function renderShortcuts(content){
 function boardPreferences(content){
   mirrorSettings(content);
   item(content,'h3','','Board data');
-  item(content,'p','','Move decisions, notes, layout and optional documents between the browser and Mac app.');
+  item(content,'p','','Move decisions, notes, layout and optional documents between the browser and Mac app. The shared login stays on this Mac.');
   const actions=item(content,'div','buttons');
   const transfer=button(actions,'Transfer board',async()=>{
     transfer.disabled=true;
