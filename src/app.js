@@ -751,6 +751,7 @@ modal.addEventListener('scroll',dismissMenu);
 function startTaskId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')}
 /*MATERIALS*/
 /*PROFILE*/
+/*SCREENING*/
 /*TRANSFER*/
 function editor(job){
   const base=popup(job?'Edit role':'Add role');
@@ -829,6 +830,7 @@ if(mirror)$('queue').title='Choose roles for your application queue';
 $('queue').onclick=()=>handoff();
 function handoff(focus){
   const base=popup(localQueue?'Edit queue':'Browser queue');
+  if(localQueue)screeningLink(base,'questions','Batch progress & questions');
   const jobs=all().filter(j=>(j.lane<2||j.lane===QUEUE)&&cleanUrl(j.url)&&(!cardFor(j.id).task||cardFor(j.id).task.state==='draft'));
   const ordered=[...sorted(jobs,QUEUE),...sorted(jobs,1),...sorted(jobs,0)];
   if(focus)ordered.sort((a,b)=>Number(b.id===focus.id)-Number(a.id===focus.id));
@@ -985,6 +987,7 @@ function handoff(focus){
 function track(j){
   const task=cardFor(j.id).task;
   popup('Application progress');showTaskTitle(j);
+  if(localQueue)screeningLink(content,'questions','Batch progress & questions');
   const stepLabels={sign_in:'Sign in',personal:'Personal information',experience:'Experience',education:'Education',
     questions:'Application questions',documents:'Documents',disclosures:'Voluntary disclosures',review:'Review'};
   const reasons={sign_in:'Sign in required',verification:'Verification needed',missing_information:'Missing information',
@@ -1042,7 +1045,7 @@ function settings(view='account'){
   popup('Settings');modal.classList.add('preferences');
   const nav=item(content,'div','settingsNav settingsTabs');
   nav.setAttribute('role','group');nav.setAttribute('aria-label','Settings sections');
-  for(const [name,title,symbol] of [['account','Accounts','lock'],['shortcuts','Shortcuts','keys'],['board','Board','inbox']]){
+  for(const [name,title,symbol] of [['account','Accounts','lock'],['screening','Screening defaults','document'],['shortcuts','Shortcuts','keys'],['board','Board','inbox']]){
     const tab=button(nav,title,()=>{
       if(name===view||(canLeave&&!canLeave()))return;
       canLeave=null;
@@ -1051,6 +1054,11 @@ function settings(view='account'){
     tab.id=name+'Tab';tab.setAttribute('aria-pressed',String(name===view))
   }
   const panel=item(content,'div','settingsPanel');
+  if(view==='screening'){
+    if(screeningBridge)return openScreening('defaults',panel);
+    item(panel,'p','',macApp?'Quit and reopen the updated Internships Mac app to edit your screening defaults.':'Open the Internships Mac app to edit screening defaults. Your answers are stored privately on your Mac.');
+    return
+  }
   if(view==='shortcuts')return renderShortcuts(panel);
   if(view==='board')return boardPreferences(panel);
   const profileLink=button(panel,'Autofill profile',openProfile,'person','solid');

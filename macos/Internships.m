@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import "Screening.m"
 #import "ResumeReader.m"
 #import <sys/file.h>
 #import <unistd.h>
@@ -97,6 +98,7 @@ static void installMenus(void) {
     [config.userContentController addUserScript:script];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"screening"];
     self.web = [[WKWebView alloc] initWithFrame:frame configuration:config];
     self.web.navigationDelegate = self;
     self.web.UIDelegate = self;
@@ -117,6 +119,9 @@ static void installMenus(void) {
         ![source.path isEqualToString:self.board.path] || ![message.body isKindOfClass:NSString.class]) {
         reply(nil, @"Invalid board");
         return;
+    }
+    if ([message.name isEqual:@"screening"]) {
+        ScreeningFile(self.board.URLByDeletingLastPathComponent,message.body,reply);return;
     }
     if ([message.name isEqual:@"resumeText"]) {
         NSString *encoded=message.body;

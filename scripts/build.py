@@ -24,7 +24,7 @@ def data_block(name, value):
 def render(feed, reports):
     src = ROOT / 'src'
     ui = (src / 'app.js').read_text(encoding='utf-8')
-    for module in ('materials', 'profile', 'dropdowns', 'transfer', 'bridge'):
+    for module in ('materials', 'profile', 'dropdowns', 'transfer', 'screening', 'bridge'):
         marker = f'/*{module.upper()}*/'
         if ui.count(marker) != 1:
             raise ValueError('Missing module placeholder ' + marker)

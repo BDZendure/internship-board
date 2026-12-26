@@ -502,6 +502,19 @@ dialog.profileDialog{width:min(735px,96vw);padding:0;overflow:hidden;max-height:
 #mcpSync{font-size:12px}
 @media(max-width:530px){.mcpOptional{grid-template-columns:1fr;gap:2px}}
 
+.screeningDialog .profileTabs{overflow-x:auto}
+.screeningDialog .profileTabs button{white-space:nowrap}
+.screeningDialog .formLabel{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.screeningDialog textarea{resize:vertical;min-height:62px}
+.screeningDialog .profileBody h3{margin-bottom:6px}
+.screeningDialog .profileBody .profileGroup{margin-top:16px}
+.screeningDialog .profileFoot .muted{font-size:12px}
+.batchStats{display:grid;grid-template-columns:repeat(4,1fr);border-block:var(--rule);margin-bottom:12px}
+.batchStats>div{display:flex;flex-direction:column;gap:3px;padding:10px 12px;font-size:12px}
+.batchStats>div+div{border-left:var(--border)}
+.batchStats strong{font-size:21px;font-variant-numeric:tabular-nums}
+
+@media(max-width:510px){.batchStats{grid-template-columns:repeat(2,1fr)}.batchStats>div:nth-child(3){border-left:0}}
 .settingsTabs button.quiet{white-space:nowrap}
 .settingsPanel.screeningDialog{padding:0}
 .settingsPanel.screeningDialog .profileBody{height:min(510px,calc(94dvh - 205px));margin:0 -8px;padding:6px 8px 14px}

@@ -41,7 +41,7 @@ function open(){
   const [init,catalog,missing]=send({method:'initialize',params:{protocolVersion:'2025-06-18'}},
     {method:'notifications/initialized',id:undefined},{method:'tools/list'},list());
   assert.equal(init.result.protocolVersion,'2025-06-18');
-  assert.deepEqual(catalog.result.tools.map(t=>t.name),['list_queue','get_application_details','check_application_history','search_saved_answers','prepare_resume','release_resume','update_queue_status','mark_applied']);
+  assert.deepEqual(catalog.result.tools.map(t=>t.name),['list_queue','get_application_details','check_application_history','search_saved_answers','prepare_resume','release_resume','update_queue_status','mark_applied','get_batch','get_screening_answers','request_input']);
   assert.equal(missing.result.isError,true);
   const custom={company:'Demo',role:'Intern',location:'Boston',tier:0,id:'custom-2',seen:'2026-12-20',
     url:'https://example.org/post?gh_jid=101&token=SECRET#SECRET',why:'SECRET'};
