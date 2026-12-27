@@ -66,13 +66,25 @@ async function libraryTransaction(change){
     })
   }finally{db.close()}
 }
-function getBytes(blob){
-  return new Promise((resolve,reject)=>{
-    const reader=new FileReader();
-    reader.onload=()=>resolve(new Uint8Array(reader.result));
-    reader.onerror=()=>reject(Error('Could not read this file. Choose it again.'));
-    reader.readAsArrayBuffer(blob)
-  })
+async function browserAttachment(file){
+  if(!/\.pdf$/i.test(file.name)||!file.size||file.size>pdfLimit)throw Error('Choose a nonempty PDF up to 10 MB.');
+  const unavailable='Couldn’t copy this PDF. If it’s in iCloud, download it in Finder first, then choose a local copy.';
+  const reader=new FileReader();
+  let timer;
+  try{
+    const bytes=await new Promise((resolve,reject)=>{
+      reader.onload=()=>resolve(new Uint8Array(reader.result));
+      reader.onabort=reader.onerror=()=>reject(Error(unavailable));
+      timer=setTimeout(()=>{
+        reject(Error(unavailable));
+        reader.abort()
+      },20000);
+      reader.readAsArrayBuffer(file)
+    });
+    if(bytes.length!==file.size)throw Error(unavailable);
+    if(String.fromCharCode(...bytes.subarray(0,5))!=='%PDF-')throw Error('That file does not appear to be a PDF.');
+    return {name:file.name,size:bytes.length,pdf:toBase64(bytes)}
+  }finally{clearTimeout(timer)}
 }
 function toBase64(bytes){
   let data='';
@@ -169,30 +181,36 @@ async function documents(){
         button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download résumé');
         button(file,'',()=>{if(confirm('Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit({[property]:null},err,'Résumé removed.')},'x','quiet','Remove résumé')
       }
-      const choose=button(file,pdf?'Replace':'Choose PDF',()=>fileInput.click(),null,'solid');
+      const caption=pdf?'Replace':'Choose PDF';
+      const choose=button(file,caption,()=>{
+        const picker=macApp&&window.webkit?.messageHandlers?.resumePicker;
+        if(picker)return addFile(()=>picker.postMessage('choose'));
+        fileInput.click()
+      },null,'solid');
       const err=errorLine(container);
-      async function addFile(candidate){
-        if(!candidate||saving)return;
+      async function addFile(read){
+        if(choose.disabled||saving)return;
         err.textContent='';
-        if(!/\.pdf$/i.test(candidate.name)||!candidate.size||candidate.size>pdfLimit){
-          err.textContent='Choose a nonempty PDF up to 10 MB.';return
-        }
-        choose.disabled=true;choose.textContent='Reading…';
+        choose.disabled=true;choose.textContent='Copying…';
         try{
-          const bytes=await getBytes(candidate);
-          if(!base.contains(file)||!modal.open)return;
-          if(!String.fromCharCode(...bytes.subarray(0,5)).startsWith('%PDF-'))throw Error('That file does not appear to be a PDF.');
-          await commit({[property]:{name:candidate.name,size:bytes.length,pdf:toBase64(bytes)}},err,'Résumé saved.')
-        }catch(error){err.textContent=error.message}
-        finally{fileInput.value='';choose.disabled=false;choose.textContent=pdf?'Replace':'Choose PDF'}
+          const attachment=await read();
+          if(!attachment||!base.contains(file)||!modal.open)return;
+          choose.textContent='Saving…';
+          await commit({[property]:attachment},err,'Résumé saved.')
+        }catch(error){err.textContent=error?.message||String(error||'Could not copy the PDF. Try a local file.')}
+        finally{fileInput.value='';choose.disabled=false;choose.textContent=caption}
       }
-      fileInput.onchange=()=>addFile(fileInput.files[0]);
+      fileInput.onchange=()=>{
+        const selected=fileInput.files[0];
+        if(selected)return addFile(()=>browserAttachment(selected))
+      };
       file.ondragover=e=>{e.preventDefault();file.classList.add('over')};
       file.ondragleave=()=>file.classList.remove('over');
       file.ondrop=e=>{
         e.preventDefault();file.classList.remove('over');
         if(e.dataTransfer.files.length!==1){err.textContent='Drop one résumé PDF at a time.';return}
-        addFile(e.dataTransfer.files[0])
+        const dropped=e.dataTransfer.files[0];
+        return addFile(()=>browserAttachment(dropped))
       };
     }
     const heading=item(base,'div','prefHeading');

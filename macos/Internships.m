@@ -3,6 +3,7 @@
 #import "Workday.m"
 #import "Screening.m"
 #import "ResumeReader.m"
+#import "ResumePicker.m"
 #import <sys/file.h>
 #import <unistd.h>
 #import <WebKit/WebKit.h>
@@ -102,6 +103,7 @@ static void installMenus(void) {
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"portalLogins"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workdayWindow"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumePicker"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"screening"];
     self.workdayWindows=[NSMutableSet set];
@@ -128,6 +130,11 @@ static void installMenus(void) {
     }
     if ([message.name isEqual:@"screening"]) {
         ScreeningFile(self.board.URLByDeletingLastPathComponent,message.body,reply);return;
+    }
+    if ([message.name isEqual:@"resumePicker"]) {
+        if (![message.body isEqual:@"choose"]) { reply(nil, @"Invalid file request"); return; }
+        ChooseResume(self.window, reply);
+        return;
     }
     if ([message.name isEqual:@"resumeText"]) {
         NSString *encoded=message.body;
