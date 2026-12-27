@@ -3,6 +3,7 @@
 #import "Workday.m"
 #import "Screening.m"
 #import "ResumeReader.m"
+#import "ResumePicker.m"
 #import <sys/file.h>
 #import <unistd.h>
 #import <WebKit/WebKit.h>
@@ -92,16 +93,17 @@ static void installMenus(void) {
     self.window.title = @"Internships";
     self.window.releasedWhenClosed = NO;
     self.window.contentMinSize = NSMakeSize(375, 440);
-    self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
     [self.window center];
     [self.window setFrameAutosaveName:@"Board"];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [config.userContentController addUserScript:script];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"boardAppearance"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"portalLogins"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workdayWindow"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumePicker"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"screening"];
     self.workdayWindows=[NSMutableSet set];
@@ -126,8 +128,21 @@ static void installMenus(void) {
         reply(nil, @"Invalid board");
         return;
     }
+    if ([message.name isEqual:@"boardAppearance"]) {
+        if ([message.body isEqual:@"system"]) self.window.appearance = nil;
+        else if ([message.body isEqual:@"dark"]) self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        else if ([message.body isEqual:@"light"]) self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        else { reply(nil, @"Unknown appearance"); return; }
+        reply(@YES, nil);
+        return;
+    }
     if ([message.name isEqual:@"screening"]) {
         ScreeningFile(self.board.URLByDeletingLastPathComponent,message.body,reply);return;
+    }
+    if ([message.name isEqual:@"resumePicker"]) {
+        if (![message.body isEqual:@"choose"]) { reply(nil, @"Invalid file request"); return; }
+        ChooseResume(self.window, reply);
+        return;
     }
     if ([message.name isEqual:@"resumeText"]) {
         NSString *encoded=message.body;

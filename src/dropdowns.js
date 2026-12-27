@@ -27,7 +27,7 @@ function dropdown(select){
   const trigger=button(null,'',()=>list.hidden?show():close(),null,'dropdown');
   trigger.id=select.id+'Button';
   select.hidden=true;select.after(trigger);
-  const list=item(select.closest('#content')||document.body,'div','choiceList');
+  const list=item(select.closest('#content,.jobProfile')||document.body,'div','choiceList');
   list.id=select.id+'Options';list.hidden=true;
   list.setAttribute('role','listbox');list.setAttribute('aria-label',name);
   trigger.setAttribute('role','combobox');trigger.setAttribute('aria-label',name);

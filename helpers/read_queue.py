@@ -32,14 +32,14 @@ def newest(directories, board):
     if not candidates:
         raise ValueError('No matching queue in Downloads or beside the board. Use Save queue or Copy for chat.')
     stamp, path = max(candidates)
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 26*1024*1024:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 44*1024*1024:
         raise ValueError('Unexpected queue file')
     obj = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(obj, dict) or obj.get('board') != board or obj.get('created') != stamp:
         raise ValueError('This queue does not match the board or its file name')
     return obj
 
-def prepare_materials(root, data):
+def prepare_materials(root, data, pending):
     """Unpack an approved snapshot into a new private folder. Never reuse stale files."""
     node = shutil.which('node')
     if not node:
@@ -50,32 +50,51 @@ def prepare_materials(root, data):
     if opened.returncode:
         raise ValueError('Unable to read the materials with this board key. Re-save the queue from Settings.')
     content = json.loads(opened.stdout)
-    if not isinstance(content, dict) or set(content) != {'resume', 'answers'} or not isinstance(content['answers'], list):
+    if not isinstance(content, dict) or set(content) not in ({'resume', 'answers'}, {'routes', 'resumes', 'answers'}) or not isinstance(content['answers'], list):
         raise ValueError('Invalid application materials')
     responses = []
     for row in content['answers']:
         if not isinstance(row, dict) or set(row) != {'question', 'answer', 'source'} or not all(isinstance(v,str) for v in row.values()):
             raise ValueError('Invalid saved answers')
         responses.append('# ' + (row['source'] or 'General') + '\n\n### ' + row['question'] + '\n\n' + row['answer'])
-    pdf = None
-    if content['resume'] is not None:
-        pdf = base64.b64decode(content['resume'], validate=True)
+    routes = content.get('routes')
+    if 'routes' in content:
+        slots = content['resumes']
+        if (not isinstance(routes, dict) or not isinstance(slots, dict)
+                or set(routes) != {r['task'] for r in data['roles']}
+                or not all(k in ('primary','fallback') for k in routes.values())
+                or set(routes.values()) != set(slots)):
+            raise ValueError('Invalid résumé locations')
+    else:
+        slots = {'': content['resume']}
+    files = {}
+    for slot, encoded in slots.items():
+        if encoded is None:
+            if data['attach']:
+                raise ValueError('Missing matching résumé')
+            continue
+        pdf = base64.b64decode(encoded, validate=True)
         if not pdf.startswith(b'%PDF-') or len(pdf) > 10 * 1024 * 1024:
             raise ValueError('Unexpected résumé file')
-    if not pdf and (data['attach'] or not responses):
+        files['Resume-'+slot+'.pdf' if slot else 'Resume.pdf'] = pdf
+    if not files and not responses:
         raise ValueError('Missing materials or résumé')
+    if responses:
+        files['Answers.md'] = ('\n\n'.join(responses)+'\n').encode('utf8')
     folder = root/'Application materials'
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError('Keep the original Application materials folder next to the board.')
     dest = Path(tempfile.mkdtemp(prefix='Queue-'+str(data['created'])+'-',dir=folder))
     result = {}
     try:
-        for name, text in [('Answers.md', ('\n\n'.join(responses)+'\n').encode('utf8') if responses else None), ('Resume.pdf', pdf)]:
-            if text:
-                out = dest/name
-                with os.fdopen(os.open(out,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'wb') as f:
-                    f.write(text)
-                result[name] = str(out)
+        for name, text in files.items():
+            out = dest/name
+            with os.fdopen(os.open(out,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'wb') as f:
+                f.write(text)
+            result[name] = str(out)
+        if routes:
+            for row in pending:
+                row['resume_path'] = result.get('Resume-'+routes[row['task']]+'.pdf')
     except Exception:
         shutil.rmtree(dest)
         raise
@@ -129,7 +148,7 @@ def resolve(root=HERE, downloads=None, now=None, created=None, prepare=False):
             skipped.append(dict(task=task,company=j['company'],state=reports[task]['state']))
             continue
         todo.append(dict(task=task,**{k:j[k] for k in ('company','role','location','url')}))
-    paths = prepare_materials(root, data) if v2 and prepare and todo else {}
+    paths = prepare_materials(root, data, todo) if v2 and prepare and todo else {}
     return dict(review_required=True,version=data['version'],material_paths=paths,materials_allowed=data['files'],attachment_allowed=data['attach'],pending=todo,already_reported=skipped)
 
 if __name__ == '__main__':

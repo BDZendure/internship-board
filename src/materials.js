@@ -50,6 +50,7 @@ async function libraryTransaction(change){
       req.onsuccess=()=>{
         try{
           const old=req.result||startLibrary();
+          if(old.regions===undefined&&presetRegions)old.regions=presetRegions;
           if(!change){result=old;return}
           if(change.revision!==old.revision)throw Error('Documents changed in another tab. Reopen Documents to load the new version.');
           if(answerText(change.answers).length>answerLimit)throw Error('Answer library is too large. Shorten your import.');
@@ -59,19 +60,31 @@ async function libraryTransaction(change){
       };
       tx.oncomplete=()=>{
         resolve(result);
-        if(change&&mirror&&localQueue&&(share.answers||share.resume))syncProfileMirror()
+        if(change&&mirror&&localQueue&&(share.answers||share.resume||share.profile))syncProfileMirror()
       };
       tx.onabort=()=>reject(problem||Error('Could not save. Check available browser storage and try again.'))
     })
   }finally{db.close()}
 }
-function getBytes(blob){
-  return new Promise((resolve,reject)=>{
-    const reader=new FileReader();
-    reader.onload=()=>resolve(new Uint8Array(reader.result));
-    reader.onerror=()=>reject(Error('Could not read this file. Choose it again.'));
-    reader.readAsArrayBuffer(blob)
-  })
+async function browserAttachment(file){
+  if(!/\.pdf$/i.test(file.name)||!file.size||file.size>pdfLimit)throw Error('Choose a nonempty PDF up to 10 MB.');
+  const unavailable='Couldn’t copy this PDF. If it’s in iCloud, download it in Finder first, then choose a local copy.';
+  const reader=new FileReader();
+  let timer;
+  try{
+    const bytes=await new Promise((resolve,reject)=>{
+      reader.onload=()=>resolve(new Uint8Array(reader.result));
+      reader.onabort=reader.onerror=()=>reject(Error(unavailable));
+      timer=setTimeout(()=>{
+        reject(Error(unavailable));
+        reader.abort()
+      },20000);
+      reader.readAsArrayBuffer(file)
+    });
+    if(bytes.length!==file.size)throw Error(unavailable);
+    if(String.fromCharCode(...bytes.subarray(0,5))!=='%PDF-')throw Error('That file does not appear to be a PDF.');
+    return {name:file.name,size:bytes.length,pdf:toBase64(bytes)}
+  }finally{clearTimeout(timer)}
 }
 function toBase64(bytes){
   let data='';
@@ -84,6 +97,14 @@ function saveFile(blob,name){
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
 }
 function protectMaterials(data,lib){
+  if(lib.regions){
+    const jobs=new Map(all().map(job=>[job.id,job]));
+    const roles=data.roles.map(r=>({task_id:r.task,profileOverride:cardFor(r.job).profileOverride,location:r.listing?.location??jobs.get(r.job)?.location}));
+    const {routes,resumes}=regionalFiles(lib,roles);
+    if(data.attach&&Object.values(resumes).some(pdf=>!pdf))throw Error('Add the missing PDF in Documents before attaching résumés.');
+    if(!lib.answers.length&&!Object.values(resumes).some(Boolean))throw Error('Add a matching PDF or saved answers in Documents.');
+    return protectSnapshot(data,{answers:lib.answers,routes,resumes})
+  }
   return protectSnapshot(data,{answers:lib.answers,resume:lib.resume?.pdf||null})
 }
 async function protectSnapshot(data,snapshot){
@@ -103,12 +124,12 @@ async function documents(){
     busy.textContent='Local storage is unavailable. Reopen the board with local data enabled.';return
   }
   if(!modal.open||!base.contains(busy))return;
-  let query='',saving=false,scroll=0;
+  let query='',saving=false,scroll=0,active='resumes';
   function reset(title){
     canLeave=null;base.replaceChildren();modal.scrollTop=0;$('modalTitle').textContent=title
   }
-  function errorLine(){
-    const message=item(base,'div','prefError');message.setAttribute('role','alert');return message
+  function errorLine(container=base){
+    const message=item(container,'div','prefError');message.setAttribute('role','alert');return message
   }
   async function commit(change,feedback,message){
     if(saving)return;
@@ -118,6 +139,8 @@ async function documents(){
     const oldGuard=canLeave;canLeave=()=>false;
     try{
       lib=await libraryTransaction({...lib,...change});
+      const panel=document.querySelector('.ticket.chosen .jobProfile'),job=current();
+      if(panel&&job)showJobProfile(panel,job);
       home(message)
     }catch(e){canLeave=oldGuard;feedback.textContent=e.message}
     finally{saving=false;for(const b of buttons)b.disabled=false}
@@ -131,51 +154,113 @@ async function documents(){
   }
   function home(message=''){
     reset('Documents');
-    const row=item(base,'div','prefHeading');item(row,'h3','','Résumé');
-    button(row,'Autofill profile',openProfile,'person','quiet documentProfile')
-    const pdf=lib.resume;
-    const file=item(base,'div','resumeBox');file.append(icon('document'));
-    const desc=item(file,'div','fileDesc');
-    item(desc,'strong','',pdf?pdf.name:'Drop your résumé here');
-    item(desc,'span','muted',pdf?Math.max(1,Math.round(pdf.size/1024))+' KB · '+savedHere:'PDF up to 10 MB');
-    const fileInput=item(file,'input');fileInput.type='file';fileInput.accept='.pdf,application/pdf';fileInput.hidden=true;fileInput.setAttribute('aria-label','Résumé PDF');
-    if(pdf){
-      button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download résumé');
-      button(file,'',()=>{if(confirm('Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit({resume:null},err,'Résumé removed.')},'x','quiet','Remove résumé')
-    }
-    const choose=button(file,pdf?'Replace':'Choose PDF',()=>fileInput.click(),null,'solid');
-    const err=errorLine();
-    async function addFile(candidate){
-      if(!candidate||saving)return;
-      err.textContent='';
-      if(!/\.pdf$/i.test(candidate.name)||!candidate.size||candidate.size>pdfLimit){
-        err.textContent='Choose a nonempty PDF up to 10 MB.';return
+    const nav=item(base,'div','settingsNav');
+    nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Documents');
+    const sections=[['resumes','Résumés',renderResumes],['answers','Prompts & answers',renderAnswers]];
+    const views=sections.map(([key,title,render],index)=>{
+      const tab=button(nav,title,()=>select(key),null,'quiet');
+      const panel=item(base,'section');
+      tab.id=key+'Tab';panel.id=key+'Panel';
+      tab.setAttribute('role','tab');tab.setAttribute('aria-controls',panel.id);
+      panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);
+      tab.onkeydown=e=>{
+        const last=sections.length-1;
+        const next={ArrowLeft:index?index-1:last,ArrowRight:index===last?0:index+1,Home:0,End:last}[e.key];
+        if(next===undefined||e.altKey||e.metaKey||e.ctrlKey)return;
+        e.preventDefault();e.stopPropagation();views[next].tab.click();views[next].tab.focus()
+      };
+      render(panel);
+      return {key,tab,panel}
+    });
+    const end=item(base,'div','prefBottom');
+    const info=item(end,'div');
+    const notice=item(info,'div','prefNotice',message);notice.setAttribute('role','status');
+    item(info,'div','muted',savedHere+'. Include in a queue only when you choose.');
+    const exportBtn=button(end,'Export answers',()=>saveFile(new Blob([answerText(lib.answers)],{type:'text/markdown;charset=utf-8'}),'My answers.md'),'download','quiet');
+    exportBtn.disabled=!lib.answers.length
+    function select(key){
+      if(active!==key)notice.textContent='';
+      active=key;
+      for(const view of views){
+        const selected=view.key===active;
+        view.tab.setAttribute('aria-selected',String(selected));
+        view.tab.tabIndex=selected?0:-1;
+        view.panel.hidden=!selected
       }
-      choose.disabled=true;choose.textContent='Reading…';
-      try{
-        const bytes=await getBytes(candidate);
-        if(!base.contains(file)||!modal.open)return;
-        if(!String.fromCharCode(...bytes.subarray(0,5)).startsWith('%PDF-'))throw Error('That file does not appear to be a PDF.');
-        await commit({resume:{name:candidate.name,size:bytes.length,pdf:toBase64(bytes)}},err,'Résumé saved.')
-      }catch(error){err.textContent=error.message}
-      finally{fileInput.value='';choose.disabled=false;choose.textContent=pdf?'Replace':'Choose PDF'}
+      exportBtn.hidden=active!=='answers'
     }
-    fileInput.onchange=()=>addFile(fileInput.files[0]);
-    file.ondragover=e=>{e.preventDefault();file.classList.add('over')};
-    file.ondragleave=()=>file.classList.remove('over');
-    file.ondrop=e=>{
-      e.preventDefault();file.classList.remove('over');
-      if(e.dataTransfer.files.length!==1){err.textContent='Drop one résumé PDF at a time.';return}
-      addFile(e.dataTransfer.files[0])
-    };
-    const heading=item(base,'div','prefHeading');
-    item(heading,'h3','','Prompts & answers');item(heading,'span','prefNumber',String(lib.answers.length));
+    select(active)
+  }
+  function renderResumes(panel){
+    const row=item(panel,'div','prefHeading');item(row,'h3','',lib.regions?'Location profiles':'Résumé PDF');
+    button(row,'Autofill profile',openProfile,'person','quiet documentProfile');
+    button(row,lib.regions?'Edit locations':'Link locations',()=>editRegions(base,lib,reset,commit,errorLine),'pin','quiet').id='editLocations';
+    if(lib.regions){
+      const {primary,fallback}=lib.regions;
+      item(panel,'p','muted routeNote','Use '+primary.city+' for '+states[primary.state]+' jobs unless '+states[fallback.state]+' is also listed. Use '+fallback.city+' everywhere else.');
+      const box=item(panel,'div','regionList');
+      for(const key of regionKeys){
+        const row=item(box,'section','regionEntry');
+        const header=item(row,'div','routeHead');
+        item(header,'strong','',cityLabel(lib.regions[key]));
+        item(header,'span','muted',key==='primary'?states[primary.state]+' jobs':'Default');
+        pdfBox(row,key)
+      }
+      button(panel,'Edit linked addresses',()=>openProfile('addresses'),'person','quiet editAddresses').id='editAddresses'
+    }else pdfBox(panel,'fallback');
+    function pdfBox(container,key){
+      const pdf=resumeAt(lib,key),property=key==='primary'?'regionalResume':'resume';
+      const file=item(container,'div','resumeBox');file.id='resume-'+key;file.append(icon('document'));
+      const desc=item(file,'div','fileDesc');
+      item(desc,'strong','',pdf?pdf.name:'Drop your résumé here');
+      item(desc,'span','muted',pdf?Math.max(1,Math.round(pdf.size/1024))+' KB · '+savedHere:'PDF up to 10 MB');
+      const fileInput=item(file,'input');fileInput.type='file';fileInput.accept='.pdf,application/pdf';fileInput.hidden=true;fileInput.setAttribute('aria-label',lib.regions?cityLabel(lib.regions[key])+' résumé':'Résumé PDF');
+      if(pdf){
+        button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download résumé');
+        button(file,'',()=>{if(confirm('Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit({[property]:null},err,'Résumé removed.')},'x','quiet','Remove résumé')
+      }
+      const caption=pdf?'Replace':'Choose PDF';
+      const choose=button(file,caption,()=>{
+        const picker=macApp&&window.webkit?.messageHandlers?.resumePicker;
+        if(picker)return addFile(()=>picker.postMessage('choose'));
+        fileInput.click()
+      },null,'solid');
+      const err=errorLine(container);
+      async function addFile(read){
+        if(choose.disabled||saving)return;
+        err.textContent='';
+        choose.disabled=true;choose.textContent='Copying…';
+        try{
+          const attachment=await read();
+          if(!attachment||!base.contains(file)||!modal.open)return;
+          choose.textContent='Saving…';
+          await commit({[property]:attachment},err,'Résumé saved.')
+        }catch(error){err.textContent=error?.message||String(error||'Could not copy the PDF. Try a local file.')}
+        finally{fileInput.value='';choose.disabled=false;choose.textContent=caption}
+      }
+      fileInput.onchange=()=>{
+        const selected=fileInput.files[0];
+        if(selected)return addFile(()=>browserAttachment(selected))
+      };
+      file.ondragover=e=>{e.preventDefault();file.classList.add('over')};
+      file.ondragleave=()=>file.classList.remove('over');
+      file.ondrop=e=>{
+        e.preventDefault();file.classList.remove('over');
+        if(e.dataTransfer.files.length!==1){err.textContent='Drop one résumé PDF at a time.';return}
+        const dropped=e.dataTransfer.files[0];
+        return addFile(()=>browserAttachment(dropped))
+      };
+    }
+  }
+  function renderAnswers(panel){
+    const heading=item(panel,'div','prefHeading');
+    item(heading,'h3','','Saved answers');item(heading,'span','prefNumber',String(lib.answers.length));
     button(heading,'Paste set',()=>importSet());
     button(heading,'Add answer',()=>edit(), 'plus','primary');
-    const search=item(base,'label','prefSearch');search.append(icon('search'));
+    const search=item(panel,'label','prefSearch');search.append(icon('search'));
     const input=item(search,'input');input.type='search';input.value=query;
     input.placeholder='Search questions, answers or companies';input.spellcheck=false;input.setAttribute('aria-label','Search saved answers');
-    const list=item(base,'div','answerList');
+    const list=item(panel,'div','answerList');
     function draw(){
       list.replaceChildren();
       const words=query.toLowerCase().trim().split(/\s+/);
@@ -191,12 +276,6 @@ async function documents(){
       if(!list.childElementCount)item(list,'div','prefEmpty',lib.answers.length?'No matching answers.':'Add one response or paste a set of questions and answers.')
     }
     input.oninput=()=>{query=input.value;scroll=0;draw()};draw();list.scrollTop=scroll;
-    const end=item(base,'div','prefBottom');
-    const info=item(end,'div');
-    const notice=item(info,'div','prefNotice',message);notice.setAttribute('role','status');
-    item(info,'div','muted',savedHere+'. Include in a queue only when you choose.');
-    const exportBtn=button(end,'Export answers',()=>saveFile(new Blob([answerText(lib.answers)],{type:'text/markdown;charset=utf-8'}),'My answers.md'),'download','quiet');
-    exportBtn.disabled=!lib.answers.length
   }
   function edit(index){
     const entry=lib.answers[index]||{question:'',answer:'',source:''},existing=index!==undefined;

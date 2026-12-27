@@ -61,7 +61,7 @@ PROGRESS = tool('update_queue_status', 'Mark a role preparing, ready for review 
                      step=dict(type='string', enum=list(STEPS)), blocker=dict(type='string', enum=list(BLOCKERS))))
 PROGRESS['inputSchema']['required'] = ['task_id','status']
 TOOLS = [
-    tool('list_queue', 'List current Mac Queue postings and their progress. No private materials.',
+    tool('list_queue', 'List queued postings, progress, and the matched city and résumé availability when shared.',
          {}, True),
     DETAILS,
     tool('check_application_history', 'Check a queued role for possible matches in Applied and Queue. '
@@ -245,6 +245,18 @@ def profile_fields(section_name, value):
             or (k == 'current' and isinstance(value.get(k), bool))}
 
 
+def location_key(data, task_id):
+    route = data['routes'].get(task_id)
+    if route not in ('primary', 'fallback'):
+        raise ValueError('Missing location match. Refresh the Mac board.')
+    return route
+
+
+def has_resume(envelope, key):
+    return (envelope.get('resume') is True and
+            ('resume_tasks' not in envelope or key in envelope['resume_tasks']))
+
+
 def application_details(task, snapshot, args, root):
     sections = args.get('sections', list(DEFAULT_SECTIONS))
     if (not isinstance(sections, list) or len(sections) > len(PROFILE_FIELDS)
@@ -267,11 +279,14 @@ def application_details(task, snapshot, args, root):
     result = dict(application=dict(task, application_url=link or None), profile={},
                   shared_sections=available, unshared_sections=[k for k in sections if k not in available],
                   synced_at=envelope.get('synced_at'), review_required=True,
-                  resume_available=envelope.get('resume') is True,
+                  resume_available=has_resume(envelope, task['task_id']),
                   answers_available=envelope.get('answers') is True)
     if not requested:
         return result
     data = shared_data(snapshot,root)
+    if 'personal' in requested and 'routes' in data:
+        route = location_key(data, task['task_id'])
+        data['personal'].update(data['addresses'][route])
     for name in requested:
         if name in ('experience', 'education'):
             if not isinstance(data[name], list):
@@ -409,6 +424,15 @@ def invoke(name, args, root=ROOT):
             return resume_file(section(html,'listings')['boardId'],key)
         tasks, snapshot = read_snapshot(root, html)
         if name == 'list_queue':
+            envelope = snapshot.get('details') or {}
+            if envelope.get('linked_profiles') and 'personal' in envelope.get('sections', []):
+                data = shared_data(snapshot, root)
+                for task_id, task in tasks.items():
+                    address = data['addresses'][location_key(data, task_id)]
+                    task['application_profile'] = address['city'] + ', ' + address['state']
+            if 'resume_tasks' in envelope:
+                for task_id, task in tasks.items():
+                    task['resume_available'] = has_resume(envelope, task_id)
             return dict(count=len(tasks), roles=list(tasks.values()))
         if name == 'get_batch':
             return batch_plan(tasks,read_desk(root,snapshot['board']))
@@ -430,9 +454,10 @@ def invoke(name, args, root=ROOT):
                                  ' in Settings > Board and check Documents.')
             data = shared_data(snapshot,root)
             if kind == 'resume':
-                if not isinstance(data['resume'],str):
-                    raise ValueError('Invalid saved PDF.')
-                return resume_file(snapshot['board'],key,data['resume'])
+                pdf = data['resumes'].get(location_key(data, key)) if 'routes' in data else data.get('resume')
+                if not isinstance(pdf, str):
+                    raise ValueError('Add the matching résumé in Documents for this job location.')
+                return resume_file(snapshot['board'], key, pdf)
             query = args['query']
             if not isinstance(query,str) or not query.strip() or len(query)>1000:
                 raise ValueError('Supply a prompt or keywords.')

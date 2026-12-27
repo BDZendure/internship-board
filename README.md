@@ -2,11 +2,12 @@
 
 Track U.S. internships from [Intern List](https://www.intern-list.com/) on your Mac or in a browser. Review new postings by day, move promising roles into **Queue**, and prepare applications for review. The included ranking preferences target Summer 2027 undergraduate software roles.
 
-[Quick start](#quick-start) · [Settings](#settings-and-sign-in) · [Connect ChatGPT](#connect-chatgpt) · [Answer memory](#batch-preparation-and-answer-memory) · [Daily refresh](#daily-refresh) · [Privacy](#privacy-and-backups)
+[Quick start](#quick-start) · [Documents](#documents) · [Settings](#settings-and-sign-in) · [Connect ChatGPT](#connect-chatgpt) · [Answer memory](#batch-preparation-and-answer-memory) · [Daily refresh](#daily-refresh) · [Privacy](#privacy-and-backups)
 
 | What you want to do | Where to start |
 | --- | --- |
-| Sort listings, save essays and track applications | Mac app or standalone HTML board |
+| Sort listings and track applications | Mac app or standalone HTML board |
+| Match a résumé and address to each posting | [Location profiles](#location-profiles) |
 | Rank listings with GPT at 10 a.m. | [Daily refresh](#daily-refresh) in a local Codex chat |
 | Let an assistant read the queue and record progress | Mac app with the [local MCP server](#mac-app-with-local-mcp) |
 | Prepare forms using shared materials | A browser-enabled assistant and the [application guide](helpers/Browser.md) |
@@ -47,11 +48,37 @@ For the standalone board on macOS or Linux, run `python3 scripts/build.py` and o
 
 The first arrow press previews the move. Moving a card only changes your tracker.
 
+### Documents
+
+Open **Documents** to manage application materials. The board opens on **Résumés**. Switch to **Prompts & answers** to search, edit, import or export [saved answers](#saved-essays-and-pdf). Switching tabs preserves your search while Documents stays open.
+
+For one résumé, click **Choose PDF** or drop a PDF up to 10 MB onto the card. The board saves a local copy. Text extraction is a separate action in [Autofill profile](#autofill-profile). If the copy stalls, the board lets you retry after 20 seconds. For a cloud-only file, download it in Finder first.
+
+#### Location profiles
+
+1. Open **Documents → Résumés → Link locations**. Enter a city and state for in-state jobs and a default city in a different state.
+2. Your existing PDF stays with the default city. Add the other PDF and check the filenames. Each file has its own 10 MB limit.
+3. Choose **Edit linked addresses**. Enter the street, unit and ZIP for each city, then choose **Save profile**. The board carries over an existing address only when both city and state match. Contact details, experience and education stay shared.
+
+The board checks the posting location for state names, postal abbreviations and selected city names. The table shows how matching works with Austin as the Texas profile and Los Angeles as the default.
+
+| Posting location | Application profile |
+| --- | --- |
+| Dallas, TX | Austin, TX |
+| Dallas, TX and Seattle, WA | Austin, TX |
+| Dallas, TX and San Diego, CA | Los Angeles, CA (the default state wins a tie) |
+| Seattle, WA | Los Angeles, CA |
+| Remote with no state listed, or location unknown | Los Angeles, CA |
+
+Expand a **Queue** card to check its **Application profile** and PDF. Choose a city to override that posting alone. Select **Automatic** to restore matching. **Résumé needed** means the selected profile has no PDF. Add the file in Documents before requesting an upload.
+
+The selection controls both the address and the PDF for that task. Enable profile and résumé sharing separately in **Settings → Board**. After changing a selection, recheck any fields or files already entered on the employer’s site and recreate any downloaded batch.
+
 ### Autofill profile
 
 Open the person icon next to **Documents**, or choose **Autofill profile** in Documents or Settings. Add contact details and links under **Personal**, and manage multiple positions and schools under **Experience** and **Education**. The optional **Employment** section stores eligibility and voluntary self-identification answers. An unanswered question stays blank.
 
-1. Choose **Import résumé → Use saved PDF** in the Mac app, or paste résumé text on either platform. Review the preview and choose **Use details**. This is a local text parser, best suited to a contact header, an Education section and dated `Employer | Title` experience entries. Scans and unfamiliar layouts may need manual entry.
+1. In the Mac app, choose **Import résumé**, then **Use saved PDF** or the button for a linked city. You can also paste résumé text on either platform. Review the preview and choose **Use details**. This is a local text parser, best suited to a contact header, an Education section and dated `Employer | Title` experience entries. Scans and unfamiliar layouts may need manual entry.
 2. Review all four tabs and choose **Save profile**. Import fills missing details and adds new rows. Check for duplicates when a job title or date has changed. **Clear profile** removes the profile separately from your PDFs and answers.
 3. On a supported Workday page, use **Fill profile…** in the Mac window and confirm the employer. Workday can receive field values immediately. Add work and education rows first, in profile order. Autofill targets recognized, empty text and month inputs on **My Information** and **My Experience**. Check dates, existing rows and dropdowns. The app does not click Next or Submit. Hover or focus a populated field in the profile to copy it individually.
 
@@ -59,14 +86,14 @@ The profile lives in the current board’s local IndexedDB without separate encr
 
 ### Settings and sign-in
 
-Open the gear or press **⌘,** on the Mac.
+Open the gear or press **⌘,** on the Mac. Under **Board → Appearance**, **Adapt to system** follows changes to the system theme by default. Choose **Light** or **Dark** to override it. The selection applies immediately and persists locally across restarts.
 
 | Tab | What it controls |
 | --- | --- |
 | **Accounts** | Open the autofill profile and manage the optional shared login. |
 | **Screening defaults** | Save recurring answers about location, availability, compensation and background. Leave a field unset to decide later. Editing requires the Mac app. |
 | **Shortcuts** | Check keyboard controls or reset the column layout. Press **?** to open this tab directly. |
-| **Board** | Manage the local MCP queue, sharing, transfers and exports. |
+| **Board** | Choose the appearance and manage the local MCP queue, sharing, transfers and exports. |
 
 Open **Documents** for your résumé and [reusable essay answers](#saved-essays-and-pdf). For short answers learned during a batch, use [Answer memory](#batch-preparation-and-answer-memory).
 
@@ -81,7 +108,7 @@ The Mac app stores the pair in an **unencrypted** file at `~/Library/Application
 
 ### Saved essays and PDF
 
-In **Documents**, add a PDF résumé up to 10 MB. Use **Paste set** to import Markdown answers. Put the company in a heading and each question above its answer.
+In **Documents → Prompts & answers**, choose **Add answer** for a single response or **Paste set** to import Markdown answers. Put the company in a heading and each question above its answer.
 
 ```md
 # Example company
@@ -127,11 +154,11 @@ Move a card to **Queue** and ask a local assistant to read it. There is no file 
 
 | Tool | Purpose |
 | --- | --- |
-| `list_queue` | Reads only queued roles, their IDs, listing details, priority and status. |
+| `list_queue` | Lists queued roles, IDs, posting details, priority and status. Linked profiles add the selected city and résumé availability when shared. |
 | `get_application_details` | Reads a current task, its saved application link when available, progress and selected profile data. Request `sections: []` for the posting alone. Defaults to shared `personal`, `experience` and `education`. Request `employment` or `demographics` separately. |
 | `check_application_history` | Flags matching links or employer and title pairs in Applied and Queue. Verify against the actual employer portal. |
 | `search_saved_answers` | Returns up to three keyword matches for a question in `query`. |
-| `prepare_resume` | Stages the shared PDF in a private temporary folder on this Mac. The browser needs access to local files to upload it. |
+| `prepare_resume` | Stages the PDF matched to the requested task in a private temporary folder on this Mac. The browser needs access to local files to upload it. |
 | `release_resume` | Removes the staged copy for the same task ID, even after the role leaves Queue. Call after use, failure or cancellation. |
 | `update_queue_status` | Marks a queued role **Preparing**, **Ready to review** or **Needs input**. Accepts a step and, for blocked roles, a reason from a fixed list. |
 | `get_batch` | Lists task IDs ready for work, being prepared, blocked or awaiting review. |
@@ -160,7 +187,7 @@ Screening defaults and answer memory live in the owner-only, **unencrypted** `ou
 
 #### Attach a résumé
 
-For a queued role in **Portal…**, use **Attach résumé** on a supported application page. The agent can activate it for an authorized upload. The native app checks the queued link and current URL and looks for one suitable empty résumé field in the main document. It uses the PDF shared through **Settings → Board**. Confirm upload success in the employer portal. Unsupported layouts, embedded frames, login challenges and ambiguous fields may require manual help. Login and profile controls remain specific to Workday.
+For a queued role in **Portal…**, use **Attach résumé** on a supported application page. The agent can activate it for an authorized upload. The native app checks the queued link and current URL and looks for one suitable empty résumé field in the main document. It uses the PDF matched to that role when **Résumé PDF** sharing is enabled under **Settings → Board**. Confirm upload success in the employer portal. Unsupported layouts, embedded frames, login challenges and ambiguous fields may require manual help. Login and profile controls remain specific to Workday.
 
 ### Optional encrypted export and browser workflow
 
@@ -172,9 +199,9 @@ Use this path for a one-time export without enabling ongoing MCP access. A brows
 
 ### Export a batch
 
-1. Move roles to **Queue**, open **Edit queue**, and check the selected postings. **Use my application materials** includes an encrypted snapshot of the saved answer library and résumé, if present. Attaching a PDF to a site requires a separate opt-in. Uploads may reach the employer immediately.
+1. Move roles to **Queue**, open **Edit queue**, and check the selected postings. **Use my application materials** includes an encrypted snapshot of the answer library and the PDFs matched to the selected roles. Attaching a PDF to a site requires a separate opt-in. Uploads may reach the employer immediately.
 2. Click **Save queue**. Keep the file in Downloads or place it beside `outputs/Internships.html`. If your selection changes, save the queue again. Only the newest matching file is used, and it expires after 24 hours.
-3. In the prepared conversation, say **prepare my exported queue**. Review the employer, URL, draft, files and outstanding questions. Take over for logins, verification and unsupported uploads. Approve each submission separately.
+3. In the prepared conversation, say **prepare my exported queue**. For a batch with linked locations, the helper returns a separate `resume_path` for each pending task. A null path means the matching file is missing. Review the employer, URL, draft, files and outstanding questions. Take over for logins, verification and unsupported uploads. Approve each submission separately.
 4. A draft or blocker stays in Queue. The [status helper](helpers/board_status.py) moves a card to Applied after the assistant records an employer confirmation. Reopen the board or press ⌘R if a status is stale.
 
 **If the chat has no local access**, leave materials off and use **Copy for chat**. Review the pasted roles and links before sending. You can ask for draft answers even if browser controls are unavailable. In this mode, handle form entry and status changes yourself. A GitHub connection alone cannot access your Mac's private queue.
@@ -237,7 +264,7 @@ A partial refresh saves matches from available categories and reports the failed
 
 - The Mac app stores public posting data and duplicate indicators in plaintext in the owner-only `outputs/.queue-mcp.json`. The optional profile, answer and PDF data in this file are encrypted. A process with access to the local key and the file can read them. Disabling sharing does not recall previous replies or delete staged PDFs. Put only public posting details in those fields. Use Notes for private context. The helper uses standard input/output and opens no network port.
 - Each checkout generates a new board ID and a private queue key. The generated `outputs/` directory is ignored by Git. Keep it private. Do not force-add exports, keys, résumés, or answer files.
-- The Mac app and browser store decisions, notes and materials separately. Use **Settings → Board → Transfer board** to move data between views of the same board. Export from one, then choose the backup in the other. Review the replacement summary first. Backup JSON is **unencrypted**. Materials are optional.
+- The Mac app and browser store decisions, notes and materials separately. Use **Settings → Board → Transfer board** to move data between views of the same board. Export from one, then choose the backup in the other. Review the replacement summary first. Backup JSON is **unencrypted**. If you include Documents, the backup contains saved answers, linked cities and both saved PDFs. Street addresses, unit numbers and ZIP codes from the autofill profile stay on the device.
 - When you opt in, the queue encrypts the materials payload. Queue metadata and selected posting information can still be readable. Preparing a batch writes local plaintext copies in a private `outputs/Application materials/Queue-*/` folder. Remove the relevant export and temporary copies when you no longer need them.
 - A different clone starts a separate board. To update an existing install, close the app, run `git pull --ff-only` and rerun `python3 scripts/build.py --mac` in the same checkout. This preserves the board ID, listings, reports, ranking file and key. Do not edit the generated HTML directly.
 
@@ -249,6 +276,7 @@ The UI lives in `src/`, the native wrapper in `macos/`, and the import and queue
 npm ci
 npm test
 bash macos/check-logins.sh  # macOS only
+bash macos/check-resume.sh  # macOS only
 ```
 
-The tests cover board navigation, settings, résumé and profile handling, answer scopes, MCP queue privacy, transfers, degree screening, GPT review validation, rebuilds and simulated scheduler operations. The macOS check exercises the login editor, local file permissions and Workday URL validation. They do not contact employers or install a real schedule.
+The tests cover board navigation, settings, résumé and profile handling, answer scopes, MCP queue privacy, transfers, degree screening, GPT review validation, rebuilds and simulated scheduler operations. The macOS checks cover login storage, file permissions, Workday URLs and résumé copying with a generated PDF. These checks run offline without contacting employers or installing a real schedule.

@@ -194,7 +194,7 @@ static BOOL PortalApplication(NSURL *url){
         NSString *script=[NSString stringWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"WorkdayProfile" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
         if(!script.length){self.status.stringValue=@"Profile support is unavailable.";return;}
         self.busy=YES;
-        [self.profileSource callAsyncJavaScript:@"return await profileForWorkday()" arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id profile,NSError *error){
+        [self.profileSource callAsyncJavaScript:@"return await profileForWorkday(jobURL)" arguments:@{@"jobURL":self.job.absoluteString} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id profile,NSError *error){
             if(generation!=self.generation)return;
             if(error||![profile isKindOfClass:NSDictionary.class]||!self.web.hasOnlySecureContent||
                ![target isEqual:self.web.URL]||![self.profileSource.URL isEqual:self.boardURL]){

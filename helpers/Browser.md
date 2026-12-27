@@ -24,6 +24,8 @@ If MCP is unavailable and this chat has local project access, the same server ac
 
 ## Application details and browser tools
 
+For each application, use the current task's selected location profile. Read the address from `get_application_details` and request the PDF with `prepare_resume` using that same task ID. Respect any Queue override. Never substitute an address or PDF from another task if a field or file is missing. Verify existing portal values before continuing. Keep office and relocation questions separate from the applicant address. For an exported batch with a per-task `resume_path`, use only that path when attachments are allowed. A null path means there is no matching file.
+
 1. For each selected task, call `check_application_history` with its current `task_id`. A match is a reason to check the portal. The board only knows about local Queue and Applied cards. Pause on an unresolved duplicate.
 2. Start with `get_application_details` using that ID and `sections` set to `[]`. Verify the posting and saved portal `application_url` before using them. Check the last recorded step and blocker against the actual form.
 3. Request only the sections needed for the form. The default set is `personal`, `experience` and `education`. For a local read without MCP, run `python3 outputs/queue_mcp.py details TASK_ID --sections education` with the appropriate section names. Leave missing fields blank. Only request `employment` or `demographics` when I specifically ask and have enabled them. Leave those answers for individual review.

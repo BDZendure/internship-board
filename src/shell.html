@@ -5,6 +5,30 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Internship board · Summer 2027</title>
+<script>
+// Set the palette before the first paint, even while the local library loads.
+const boardAppearance=(()=>{
+  const key='internships-appearance';
+  const system=window.matchMedia?.('(prefers-color-scheme: dark)');
+  const valid=value=>['light','dark'].includes(value)?value:'system';
+  let mode='system';
+  try{mode=valid(localStorage.getItem(key))}catch{}
+  function paint(){
+    document.documentElement.dataset.theme=mode==='system'?(system?.matches?'dark':'light'):mode
+  }
+  function apply(value){
+    mode=valid(value);paint();
+    const windowStyle=window.webkit?.messageHandlers?.boardAppearance;
+    if(windowStyle)windowStyle.postMessage(mode).catch(()=>{})
+  }
+  system?.addEventListener?.('change',()=>{if(mode==='system')paint()});
+  apply(mode);
+  return {
+    get mode(){return mode},
+    set(value){apply(value);localStorage.setItem(key,mode)}
+  }
+})();
+</script>
 <style>/*STYLE*/</style>
 </head>
 <body>
