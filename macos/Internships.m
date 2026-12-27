@@ -93,13 +93,13 @@ static void installMenus(void) {
     self.window.title = @"Internships";
     self.window.releasedWhenClosed = NO;
     self.window.contentMinSize = NSMakeSize(375, 440);
-    self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
     [self.window center];
     [self.window setFrameAutosaveName:@"Board"];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [config.userContentController addUserScript:script];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"boardAppearance"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"portalLogins"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workdayWindow"];
@@ -126,6 +126,14 @@ static void installMenus(void) {
     if (message.webView != self.web || !message.frameInfo.isMainFrame || !source.isFileURL ||
         ![source.path isEqualToString:self.board.path] || ![message.body isKindOfClass:NSString.class]) {
         reply(nil, @"Invalid board");
+        return;
+    }
+    if ([message.name isEqual:@"boardAppearance"]) {
+        if ([message.body isEqual:@"system"]) self.window.appearance = nil;
+        else if ([message.body isEqual:@"dark"]) self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        else if ([message.body isEqual:@"light"]) self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        else { reply(nil, @"Unknown appearance"); return; }
+        reply(@YES, nil);
         return;
     }
     if ([message.name isEqual:@"screening"]) {

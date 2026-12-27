@@ -1141,6 +1141,19 @@ function renderShortcuts(content){
   });
 }
 function boardPreferences(content){
+  const row=item(content,'div','appearanceRow');
+  const label=item(row,'label','','Appearance');
+  const picker=item(row,'select');picker.id='appearance';picker.dataset.profile='true';
+  picker.setAttribute('aria-label',label.textContent);
+  for(const [value,title] of [['system','Adapt to system'],['light','Light'],['dark','Dark']]){
+    picker.add(new Option(title,value))
+  }
+  picker.value=boardAppearance.mode;
+  dropdown(picker);label.htmlFor='appearanceButton';
+  picker.onchange=()=>{
+    try{boardAppearance.set(picker.value)}
+    catch{flash('Appearance changed for this session. Local storage is unavailable.')}
+  };
   mirrorSettings(content);
   item(content,'h3','','Board data');
   item(content,'p','','Move decisions, notes, layout and optional documents between the browser and Mac app. The shared login stays on this Mac.');
