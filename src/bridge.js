@@ -16,13 +16,13 @@ function publicLink(raw){
   }
   return url.href
 }
+function directLink(j){
+  try{return portalLink(localStorage.getItem('workday-link-'+feed.boardId+'-'+j.id))||portalLink(j.url)}
+  catch{return portalLink(j.url)}
+}
 function queueData(){
   if(!localQueue)return '';
   const jobs=all(),prior=jobs.filter(j=>j.lane===2);
-  const directLink=j=>{
-    try{return portalLink(localStorage.getItem('workday-link-'+feed.boardId+'-'+j.id))||portalLink(j.url)}
-    catch{return portalLink(j.url)}
-  };
   const normal=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
   const roles=sorted(jobs,QUEUE).map(j=>{
     const st=cardFor(j.id);
@@ -31,7 +31,7 @@ function queueData(){
     const employer=prior.filter(p=>normal(j.company)===normal(p.company));
     const sameLink=prior.some(p=>(url&&publicLink(p.url)===url)||(direct&&direct===directLink(p)));
     const history={same_link:!!sameLink,same_title:employer.some(p=>normal(p.role)===normal(j.role)),employer_count:employer.length};
-    return {history,application_url:direct,task_id:st.task?.id||st.queueId,company:j.company,role:j.role,location:j.location||'',
+    return {history,profileOverride:st.profileOverride,application_url:direct,task_id:st.task?.id||st.queueId,company:j.company,role:j.role,location:j.location||'',
       priority:tiers[j.tier]||'Maybe',url:publicLink(j.url),status:st.task?.state||'draft',sequence:st.task?.sequence||0}
   });
   return JSON.stringify({version:1,board:feed.boardId,roles})
@@ -59,9 +59,9 @@ function syncProfileMirror(){
 }
 async function sharedDetails(snapshot){
   const {data,revision}=share.profile?await profileRecord():{data:emptyProfile(),revision:0};
-  const docs=(share.answers||share.resume)?await libraryTransaction():null;
+  const docs=sharingEnabled()?await libraryTransaction():null;
   const nonempty=entry=>Object.values(entry).some(v=>typeof v==='string'&&v.trim());
-  const hasProfile=share.profile&&(nonempty(data.personal)||nonempty(data.employment)||data.experience.some(nonempty)||data.education.some(nonempty));
+  const hasProfile=share.profile&&(!!docs?.regions||nonempty(data.personal)||nonempty(data.employment)||data.experience.some(nonempty)||data.education.some(nonempty));
   const pick=(row,keys)=>Object.fromEntries(keys.split(' ').filter(k=>typeof row[k]==='string'&&row[k].trim()||
     k==='current'&&typeof row[k]==='boolean').map(k=>[k,row[k]]));
   const details=hasProfile?{
@@ -76,7 +76,20 @@ async function sharedDetails(snapshot){
   if(share.answers&&docs?.answers?.length){
     details.answers=docs.answers.map(r=>pick(r,'question answer source'));envelope.answers=true
   }
-  if(share.resume&&docs?.resume?.pdf){details.resume=docs.resume.pdf;envelope.resume=true}
+  if(docs?.regions&&(share.resume||share.profile)){
+    const {routes,resumes}=regionalFiles(docs,snapshot.roles);
+    details.routes=routes;
+    if(share.resume){
+      details.resumes=resumes;
+      envelope.resume_tasks=Object.keys(routes).filter(id=>!!resumes[routes[id]]);
+      envelope.resume=envelope.resume_tasks.length>0
+    }
+    if(share.profile){
+      envelope.linked_profiles=true;
+      details.addresses=Object.fromEntries(Object.keys(resumes).map(k=>[k,regionalAddress(data,docs.regions[k])]));
+      for(const field of ['street','unit','postalCode','city','state','country'])delete details.personal[field]
+    }
+  }else if(share.resume&&docs?.resume?.pdf){details.resume=docs.resume.pdf;envelope.resume=true}
   if(!Object.keys(details).length)return null;
   const materials=await protectSnapshot(envelope,details);
   return {...envelope,materials}
@@ -136,7 +149,7 @@ function mirrorSettings(base){
   const voluntary=choice(optional,'shareDemographics','Voluntary disclosures','Includes disability, gender, race and veteran answers when explicitly requested.',share.demographics);
   const files=item(options,'div','mcpOptional');
   const answers=choice(files,'shareAnswers','Saved answers','Search your answer library for a queued application.',share.answers);
-  const resume=choice(files,'shareResume','Résumé PDF','Use your saved PDF for queued applications. Attach résumé can upload it directly on supported forms.',share.resume);
+  const resume=choice(files,'shareResume','Résumé PDF','Use the matching saved PDF for each queued application. Attach résumé can upload it directly on supported forms.',share.resume);
   const sync=item(options,'div','muted');sync.id='mcpSync';sync.setAttribute('role','status');
   function paint(){
     input.checked=localQueue;options.hidden=!localQueue;optional.hidden=!share.profile;

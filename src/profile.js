@@ -99,12 +99,12 @@ function mergeProfile(original,parsed){
   return merged
 }
 
-async function openProfile(){
+async function openProfile(section){
   const base=popup('Autofill profile');
   modal.classList.add('profileDialog');
   const loading=item(base,'p','muted','Loading your profile…');
-  let record;
-  try{record=await profileRecord()}catch{loading.textContent='Profile storage is unavailable. Enable local storage and reopen the board.';return}
+  let record,regions;
+  try{record=await profileRecord();regions=(await libraryTransaction()).regions}catch{loading.textContent='Profile storage is unavailable. Enable local storage and reopen the board.';return}
   if(!loading.isConnected||!modal.open)return;
   loading.remove();
   const tabs={personal:'Personal',employment:'Employment',experience:'Experience',education:'Education'};
@@ -197,10 +197,27 @@ async function openProfile(){
     add('firstName','First name');add('lastName','Last name');
     add('middleName','Middle name');add('preferredName','Preferred first name');
     add('email','Email','email');add('phone','Phone number','tel');
-    add('phoneType','Phone type',['Mobile','Home','Work','Other']);add('country','Country');
-    grid=group('Address');
-    add('street','Address line 1');add('unit','Apt, suite or unit');
-    add('city','City');add('state','State or province');add('postalCode','ZIP or postal code');
+    add('phoneType','Phone type',['Mobile','Home','Work','Other']);
+    if(!regions)add('country','Country');
+    if(regions){
+      for(const key of regionKeys){
+        const region=regions[key],label=cityLabel(region),address=regionalAddress(data,region);
+        grid=group(label,key==='primary'?states[region.state]+' jobs unless '+states[regions.fallback.state]+' is also listed.':'Default address for all other jobs.');
+        grid.parentElement.id='linked-'+key;
+        for(const [name,title] of [['street','Address line 1'],['unit','Apt, suite or unit'],['postalCode','ZIP code']]){
+          const input=field(grid,address,name,title,'text',1,key+'-');
+          input.addEventListener('input',()=>{
+            data.addresses??={};
+            const {street,unit,postalCode}=address;
+            data.addresses[label]={street,unit,postalCode};edit()
+          })
+        }
+      }
+    }else{
+      grid=group('Address');
+      add('street','Address line 1');add('unit','Apt, suite or unit');
+      add('city','City');add('state','State or province');add('postalCode','ZIP or postal code')
+    }
     grid=group('Links');
     add('linkedin','LinkedIn','url');add('github','GitHub','url');add('website','Personal website','url',2)
   }
@@ -356,32 +373,38 @@ async function openProfile(){
     const reader=macApp&&window.webkit?.messageHandlers?.resumeText;
     if(!reader)return;
     try{
-      const {resume}=await libraryTransaction();
-      if(!resume||!text.isConnected)return;
-      const load=button(null,'Use saved PDF',async()=>{
-        load.disabled=true;
-        try{
-          const source=await reader.postMessage(resume.pdf);
-          if(!text.isConnected)return;
-          if(typeof source!=='string'||!source.trim())throw Error();
-          text.value=source.slice(0,80000);review()
-        }catch{preview.textContent='Could not read the saved PDF. Paste your résumé text instead.';apply.hidden=true}
-        finally{load.disabled=false}
-      },'document','solid');
-      load.title=resume.name;buttons.prepend(load)
+      const lib=await libraryTransaction();
+      if(!text.isConnected)return;
+      for(const key of lib.regions?regionKeys:['fallback']){
+        const resume=resumeAt(lib,key);
+        if(!resume)continue;
+        const load=button(null,lib.regions?'Use '+cityLabel(lib.regions[key])+' PDF':'Use saved PDF',async()=>{
+          load.disabled=true;
+          try{
+            const source=await reader.postMessage(resume.pdf);
+            if(!text.isConnected)return;
+            if(typeof source!=='string'||!source.trim())throw Error();
+            text.value=source.slice(0,80000);review()
+          }catch{preview.textContent='Could not read the saved PDF. Paste your résumé text instead.';apply.hidden=true}
+          finally{load.disabled=false}
+        },'document','solid');
+        load.title=resume.name;buttons.prepend(load)
+      }
     }catch{/* Pasting still works if Documents are unavailable. */}
   }
-  render()
+  render();
+  if(section==='addresses')$('linked-primary')?.scrollIntoView?.({block:'start'})
 }
 $('profile').onclick=openProfile;
 
 // Only this limited projection can be requested by the native Workday toolbar.
 // Voluntary disclosures and eligibility answers stay on the board.
-async function profileForWorkday(){
-  const {data}=await profileRecord();
+async function profileForWorkday(jobURL){
+  const {data}=await profileRecord(),lib=await libraryTransaction();
+  const personal=routedPersonal(data,lib,lib.regions?portalJob(jobURL):null);
   const pick=(record,keys)=>Object.fromEntries(keys.filter(k=>typeof record[k]==='string'&&record[k].trim()).map(k=>[k,record[k].trim()]));
   return {
-    personal:pick(data.personal,['firstName','lastName','middleName','street','unit','city','postalCode','email','phone','linkedin','github']),
+    personal:pick(personal,['firstName','lastName','middleName','street','unit','city','state','postalCode','email','phone','linkedin','github']),
     experience:data.experience.map(r=>pick(r,['employer','title','location','start','end','description'])),
     education:data.education.map(r=>pick(r,['school','degree','major','start','graduation','gpa']))
   }

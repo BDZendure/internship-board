@@ -16,7 +16,7 @@ if(!screenName||blocked())return 0;
 const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const map={
   personal:{legalnamesectionfirstname:'firstName',firstname:'firstName',legalnamesectionlastname:'lastName',lastname:'lastName',middlename:'middleName',
-    legalnamesectionmiddlename:'middleName',addressline1:'street',addressline2:'unit',city:'city',postalcode:'postalCode',zipcode:'postalCode',
+    legalnamesectionmiddlename:'middleName',addressline1:'street',addressline2:'unit',city:'city',state:'state',stateorprovince:'state',postalcode:'postalCode',zipcode:'postalCode',
     emailaddress:'email',phonenumber:'phone',linkedin:'linkedin',linkedinurl:'linkedin',github:'github',githuburl:'github'},
   experience:{company:'employer',companyname:'employer',employer:'employer',jobtitle:'title',location:'location',
     from:'start',startdate:'start',to:'end',enddate:'end',description:'description',roledescription:'description'},
@@ -54,7 +54,13 @@ for(const {group,model,fields} of groups.values()){
   if(identifiers.some(k=>fields.get(k)?.value.trim()&&fields.get(k).value.trim()!==model[k])){
     continue;
   }
+  const address=['street','unit','city','state','postalCode'];
+  const conflict=group==='personal'&&address.some(k=>{
+    const current=fields.get(k)?.value.trim();
+    return current&&current.toLowerCase()!==model[k]?.toLowerCase()
+  });
   for(const [key,e] of fields){
+    if(conflict&&address.includes(key))continue;
     let value=model[key];
     if(!e||typeof value!=='string'||!value.trim()||e.value||!e.isConnected||!visible(e)||e.disabled||e.readOnly)continue;
     if(['start','end','graduation'].includes(key)){

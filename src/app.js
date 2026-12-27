@@ -505,7 +505,7 @@ function reveal(el){
 function selectJob(id,focus=false){
   const j=all().find(j=>j.id===id);if(!j)return;
   if(chosen!==id){
-    unpreview();chosen=id;matchView(j);
+    dismissMenu();unpreview();chosen=id;matchView(j);
     if((j.lane<2&&Number($('inbox').dataset.lane)!==j.lane)||(isApplication(j.lane)&&Number($('applied').dataset.lane)!==j.lane))refresh();
     else{
       for(const card of document.querySelectorAll('.ticket:not(.ghost)')){
@@ -591,6 +591,7 @@ function details(card,j){
   const summary=item(detail,'div','summary');
   item(summary,'p','',j.why||'Check the graduation window, location and term on the employer’s posting.');
   if(j.reason&&!st.edit)item(summary,'p','rankWhy',j.reason);
+  if(j.lane===QUEUE)showJobProfile(item(detail,'div','jobProfile'),j);
   if(j.source)link(summary,j.label+' ↗',j.source);
   const actions=item(detail,'div','actions');
   const a=link(actions,j.via?'Open '+j.via:'Open listing',j.url,'btn solid');a?.append(icon('external'));
@@ -613,6 +614,7 @@ function details(card,j){
   drawMoveButtons(item(detail,'div','moveButtons'),j)
 }
 function refresh(land,write=true){
+  if(openMenu?.trigger.id==='applicationProfileButton')dismissMenu();
   unpreview();
   const day=$('day'),v=day.value;day.replaceChildren(new Option('All days',''));
   const fetched=new Set(feed.jobs.map(j=>normalize(j.seen)));
@@ -750,6 +752,7 @@ modal.onclick=e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(
 modal.onclose=()=>{canLeave=null;dismissMenu();unpreview();content.replaceChildren()};
 modal.addEventListener('scroll',dismissMenu);
 function startTaskId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')}
+/*LOCATIONS*/
 /*MATERIALS*/
 /*PROFILE*/
 /*SCREENING*/
@@ -856,7 +859,7 @@ function handoff(focus){
     item(text,'small','muted',[job.location,prior?'Queued':lanes[job.lane]].filter(Boolean).join(' · '));
     const source=feed.jobs.find(j=>j.id===job.id);
     const local=!source||['company','role','url','location'].some(k=>(source[k]||'')!==(job[k]||''));
-    return {job,check,local,id:prior?.batch?prior.id:startTaskId()}
+    return {job,check,local,text,id:prior?.batch?prior.id:startTaskId()}
   });
   const reuse=item(base,'label','mode');
   const files=item(reuse,'input');files.type='checkbox';
@@ -868,11 +871,12 @@ function handoff(focus){
   libraryTransaction().then(saved=>{
     if(!base.contains(fileInfo))return;
     library=saved;
-    const canUse=saved.resume||saved.answers.length;
+    if(saved.regions)for(const {text,job} of rows)item(text,'small','routeCaption',routeCaption(saved,job));
+    const canUse=saved.resume||saved.regionalResume||saved.answers.length;
     const missing=!starter.publicKey||!crypto.subtle;
     files.disabled=!canUse||missing;
     fileInfo.textContent=missing?'Keep the Application materials folder beside this board.':canUse?
-      (saved.resume?saved.resume.name+' · ':'')+countText(saved.answers.length,'saved answer')+'. Include an encrypted copy in this queue for drafting.' :
+      (saved.regions?'Location matching · ':saved.resume?saved.resume.name+' · ':'')+countText(saved.answers.length,'saved answer')+'. Include an encrypted copy in this queue for drafting.' :
       'Open Documents to add a PDF or save an answer.'
   }).catch(()=>{fileInfo.textContent='Local materials unavailable. Check Documents.'});
   const upload=item(base,'label','mode');upload.hidden=true;
@@ -880,7 +884,7 @@ function handoff(focus){
   const scope=item(upload,'span');
   item(scope,'strong','','Try attaching Resume.pdf for me');
   item(scope,'span','muted','Sites may receive the PDF immediately. If the upload fails, open the same tab with ⌘⇧B and attach it yourself.');
-  files.onchange=()=>{upload.hidden=!files.checked||!library?.resume;if(upload.hidden)attach.checked=false;update()};
+  files.onchange=()=>{upload.hidden=!files.checked||!(library?.resume||library?.regionalResume);if(upload.hidden)attach.checked=false;update()};
   const how=item(base,'p','muted');
   const bar=item(base,'div','buttons alignEnd');
   const copy=button(bar,'Copy for chat',copyBatch,'copy');
@@ -969,7 +973,7 @@ function handoff(focus){
     try{
       let packet=data;
       if(data.files){
-        if(!library||(!library.resume&&!library.answers.length))throw Error('Select materials in Documents first.');
+        if(!library||(!library.resume&&!library.regionalResume&&!library.answers.length))throw Error('Select materials in Documents first.');
         for(const el of base.querySelectorAll('input,button'))el.disabled=true;
         const current=await libraryTransaction();
         if(current.revision!==library.revision)throw Error('Documents changed. Reopen the queue to use the latest materials.');
@@ -1040,7 +1044,9 @@ async function queuedResume(url){
   const id=match();
   if(!id)return null;
   const library=await libraryTransaction();
-  return id===match()?library.resume?.pdf||null:null
+  if(id!==match())return null;
+  const key=library.regions?jobRegion(library,portalJob(url)):'fallback';
+  return resumeAt(library,key)?.pdf||null
 }
 function openWorkday(job){
   const panel=popup('Open application portal');
@@ -1204,7 +1210,10 @@ window.addEventListener('storage',e=>{if(e.key===key&&e.newValue&&!drag&&!modal.
   refresh(null,false)
 }});
 $('scan').textContent=!feed.sync?'Set up daily updates':(feed.sync?.warnings.length?'Partial update · ':'Intern List · ')+dateString(timestamp(new Date(feed.sync?.at||feed.date)))+(feed.sync?' · +'+feed.sync.added:'');
-for(const a of areas)a.querySelector('.cards').addEventListener('scroll',()=>{if(pending)placeTip()});
+for(const a of areas)a.querySelector('.cards').addEventListener('scroll',()=>{
+  if(pending)placeTip();
+  if(openMenu?.trigger.id==='applicationProfileButton')dismissMenu()
+});
 refresh();
 const first=document.querySelector('.ticket.chosen');if(first)reveal(first);
 if(reportCount)flash('Updated '+reportCount+' browser task'+(reportCount===1?'':'s'));

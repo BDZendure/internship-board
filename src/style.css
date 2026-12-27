@@ -530,3 +530,29 @@ dialog.profileDialog{width:min(735px,96vw);padding:0;overflow:hidden;max-height:
  .settingsTabs button.quiet{padding-block:6px}
  .settingsPanel.screeningDialog .profileBody{height:max(115px,calc(94dvh - 250px))}
 }
+
+/* Location-specific documents */
+.routeNote{margin:0 0 12px;line-height:1.5}
+.regionList{border:var(--border);border-radius:7px}
+.regionEntry{padding:12px}
+.regionEntry+.regionEntry{border-top:var(--border)}
+.routeHead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px;overflow-wrap:anywhere}
+.routeHead strong{font-size:13px}
+.regionEntry .resumeBox{margin:0}
+.regionEntry .prefError:empty{display:none}
+.editAddresses{margin:5px 0 15px}
+.routeCaption{font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.routeFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.routeFields .field,.routeFields .dropdown{min-width:0;width:100%}
+@media(max-width:520px){
+ .routeFields{grid-template-columns:1fr}
+ .regionEntry{padding:9px}
+ .regionEntry .resumeBox{flex-wrap:wrap}
+}
+.jobProfile:not(:empty){margin:14px 0 10px;padding-top:12px;border-top:var(--border)}
+.jobProfile .formLabel{display:block;margin:0 0 6px;font-size:12px}
+.jobProfile .dropdown{width:100%;min-width:0;font-size:13px}
+.jobProfile .choiceLabel{min-width:0;text-overflow:ellipsis;overflow:hidden}
+.profileFile{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);margin-top:7px}
+.profileFile .icon{width:15px;height:15px;flex:none}
+.profileFile button{padding:0 3px;min-height:20px;font-size:12px;text-decoration:underline}

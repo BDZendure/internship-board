@@ -3,6 +3,7 @@ function boardSnapshot(materials){
   const layout={order:order.map(a=>a.id),splits:preferred.slice()};
   const data={format:'internships-backup-v1',board:feed.boardId,state,layout};
   if(materials)data.materials={answers:materials.answers,resume:materials.resume};
+  if(materials?.regions)Object.assign(data.materials,{regions:materials.regions,regionalResume:materials.regionalResume||null});
   return JSON.stringify(data)
 }
 function readSnapshot(raw){
@@ -21,6 +22,7 @@ function readSnapshot(raw){
   for(const [id,card] of Object.entries(s.cards)){
     requireValue(idOK(id)&&record(card)&&[undefined,0,1,2,3,QUEUE].includes(card.lane));
     if(card.edit)requireValue(roleOK(card.edit)&&!('id' in card.edit));
+    if(card.profileOverride!=null)requireValue(regionKeys.includes(card.profileOverride));
     if(card.notes!=null)requireValue(text(card.notes));
     if(card.task)requireValue(/^[a-f0-9]{32}$/.test(card.task.id)&&Object.hasOwn(taskNames,card.task.state))
   }
@@ -29,9 +31,14 @@ function readSnapshot(raw){
   const splits=layout.splits;
   requireValue(Array.isArray(splits)&&splits.length===2&&splits.every(Number.isFinite)&&0<splits[0]&&splits[0]<splits[1]&&splits[1]<1);
   if(d.materials){
-    const {answers,resume}=d.materials;
+    const {answers}=d.materials;
     requireValue(Array.isArray(answers)&&answers.every(x=>record(x)&&[x.source,x.question,x.answer].every(text))&&answerText(answers).length<=answerLimit);
-    if(resume!==null){
+    if('regions' in d.materials){
+      requireValue(validRegions(d.materials.regions));
+      for(const key of regionKeys)requireValue(Object.keys(d.materials.regions[key]).every(k=>['city','state'].includes(k)))
+    }else requireValue(!('regionalResume' in d.materials));
+    for(const resume of [d.materials.resume,d.materials.regionalResume??null]){
+      if(resume===null)continue;
       requireValue(text(resume?.name)&&/\.pdf$/i.test(resume.name)&&!/[\\/]/.test(resume.name)&&text(resume.pdf)&&resume.size<=pdfLimit);
       const bytes=fromBase64(resume.pdf);
       requireValue(bytes.length===resume.size&&String.fromCharCode(...bytes.subarray(0,5))==='%PDF-')
@@ -55,7 +62,7 @@ function transferScreen(base,library,back){
   item(base,'p','section','Export a copy');
   item(base,'p','muted','Includes statuses, queue tracking, notes, custom roles and column layout. Keep the JSON file private. It is unencrypted.');
   const option=item(base,'label','autoCheck'),include=item(option,'input');include.type='checkbox';
-  item(option,'span','',library.resume?'Include saved answers and résumé':'Include saved answers');
+  item(option,'span','',library.regions?'Include saved answers, linked cities and résumés':library.resume?'Include saved answers and résumé':'Include saved answers');
   button(base,'Export board',()=>{
     const snapshot=boardSnapshot(include.checked?library:null);
     saveFile(new Blob([snapshot],{type:'application/json'}),'Internship board '+timestamp()+'.json')
@@ -79,12 +86,12 @@ function transferScreen(base,library,back){
     const picked=file.files[0];file.value='';if(!picked)return;
     backup=null;summary.textContent=err.textContent='';apply.hidden=true;choose.disabled=true;
     try{
-      if(picked.size>30*1024*1024)throw Error('This file is too large for a board backup.');
+      if(picked.size>36*1024*1024)throw Error('This file is too large for a board backup.');
       backup=readSnapshot(await picked.text());
       const cards=Object.values(backup.state.cards),lib=backup.materials;
       const counts=[QUEUE,2,1,3].map(n=>cards.filter(c=>c.lane===n).length+' '+(n===QUEUE?'queued':lanes[n].toLowerCase())).join(' · ');
       summary.textContent=counts+'. This replaces decisions, notes, custom roles and layout here.'+
-          (lib?' Also replaces your answer library and résumé with '+countText(lib.answers.length,'answer')+' and '+(lib.resume?'one résumé.':'no résumé.'):' Your answers and résumé will stay as they are.');
+          (lib?' Also replaces your answer library, résumé files and location settings with '+countText(lib.answers.length,'answer')+' and '+countText([lib.resume,lib.regionalResume].filter(Boolean).length,'résumé')+'.':' Your answers and résumé will stay as they are.');
       apply.hidden=false
     }catch(e){err.textContent=e instanceof SyntaxError?'Choose a board backup in JSON format.':e.message}
     finally{choose.disabled=false}
