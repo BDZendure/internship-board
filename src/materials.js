@@ -124,7 +124,7 @@ async function documents(){
     busy.textContent='Local storage is unavailable. Reopen the board with local data enabled.';return
   }
   if(!modal.open||!base.contains(busy))return;
-  let query='',saving=false,scroll=0;
+  let query='',saving=false,scroll=0,active='resumes';
   function reset(title){
     canLeave=null;base.replaceChildren();modal.scrollTop=0;$('modalTitle').textContent=title
   }
@@ -154,13 +154,51 @@ async function documents(){
   }
   function home(message=''){
     reset('Documents');
-    const row=item(base,'div','prefHeading');item(row,'h3','','Résumé');
+    const nav=item(base,'div','settingsNav');
+    nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Documents');
+    const sections=[['resumes','Résumés',renderResumes],['answers','Prompts & answers',renderAnswers]];
+    const views=sections.map(([key,title,render],index)=>{
+      const tab=button(nav,title,()=>select(key),null,'quiet');
+      const panel=item(base,'section');
+      tab.id=key+'Tab';panel.id=key+'Panel';
+      tab.setAttribute('role','tab');tab.setAttribute('aria-controls',panel.id);
+      panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);
+      tab.onkeydown=e=>{
+        const last=sections.length-1;
+        const next={ArrowLeft:index?index-1:last,ArrowRight:index===last?0:index+1,Home:0,End:last}[e.key];
+        if(next===undefined||e.altKey||e.metaKey||e.ctrlKey)return;
+        e.preventDefault();e.stopPropagation();views[next].tab.click();views[next].tab.focus()
+      };
+      render(panel);
+      return {key,tab,panel}
+    });
+    const end=item(base,'div','prefBottom');
+    const info=item(end,'div');
+    const notice=item(info,'div','prefNotice',message);notice.setAttribute('role','status');
+    item(info,'div','muted',savedHere+'. Include in a queue only when you choose.');
+    const exportBtn=button(end,'Export answers',()=>saveFile(new Blob([answerText(lib.answers)],{type:'text/markdown;charset=utf-8'}),'My answers.md'),'download','quiet');
+    exportBtn.disabled=!lib.answers.length
+    function select(key){
+      if(active!==key)notice.textContent='';
+      active=key;
+      for(const view of views){
+        const selected=view.key===active;
+        view.tab.setAttribute('aria-selected',String(selected));
+        view.tab.tabIndex=selected?0:-1;
+        view.panel.hidden=!selected
+      }
+      exportBtn.hidden=active!=='answers'
+    }
+    select(active)
+  }
+  function renderResumes(panel){
+    const row=item(panel,'div','prefHeading');item(row,'h3','',lib.regions?'Location profiles':'Résumé PDF');
     button(row,'Autofill profile',openProfile,'person','quiet documentProfile');
     button(row,lib.regions?'Edit locations':'Link locations',()=>editRegions(base,lib,reset,commit,errorLine),'pin','quiet').id='editLocations';
     if(lib.regions){
       const {primary,fallback}=lib.regions;
-      item(base,'p','muted routeNote','Use '+primary.city+' for '+states[primary.state]+' jobs unless '+states[fallback.state]+' is also listed. Use '+fallback.city+' everywhere else.');
-      const box=item(base,'div','regionList');
+      item(panel,'p','muted routeNote','Use '+primary.city+' for '+states[primary.state]+' jobs unless '+states[fallback.state]+' is also listed. Use '+fallback.city+' everywhere else.');
+      const box=item(panel,'div','regionList');
       for(const key of regionKeys){
         const row=item(box,'section','regionEntry');
         const header=item(row,'div','routeHead');
@@ -168,8 +206,8 @@ async function documents(){
         item(header,'span','muted',key==='primary'?states[primary.state]+' jobs':'Default');
         pdfBox(row,key)
       }
-      button(base,'Edit linked addresses',()=>openProfile('addresses'),'person','quiet editAddresses').id='editAddresses'
-    }else pdfBox(base,'fallback');
+      button(panel,'Edit linked addresses',()=>openProfile('addresses'),'person','quiet editAddresses').id='editAddresses'
+    }else pdfBox(panel,'fallback');
     function pdfBox(container,key){
       const pdf=resumeAt(lib,key),property=key==='primary'?'regionalResume':'resume';
       const file=item(container,'div','resumeBox');file.id='resume-'+key;file.append(icon('document'));
@@ -213,14 +251,16 @@ async function documents(){
         return addFile(()=>browserAttachment(dropped))
       };
     }
-    const heading=item(base,'div','prefHeading');
-    item(heading,'h3','','Prompts & answers');item(heading,'span','prefNumber',String(lib.answers.length));
+  }
+  function renderAnswers(panel){
+    const heading=item(panel,'div','prefHeading');
+    item(heading,'h3','','Saved answers');item(heading,'span','prefNumber',String(lib.answers.length));
     button(heading,'Paste set',()=>importSet());
     button(heading,'Add answer',()=>edit(), 'plus','primary');
-    const search=item(base,'label','prefSearch');search.append(icon('search'));
+    const search=item(panel,'label','prefSearch');search.append(icon('search'));
     const input=item(search,'input');input.type='search';input.value=query;
     input.placeholder='Search questions, answers or companies';input.spellcheck=false;input.setAttribute('aria-label','Search saved answers');
-    const list=item(base,'div','answerList');
+    const list=item(panel,'div','answerList');
     function draw(){
       list.replaceChildren();
       const words=query.toLowerCase().trim().split(/\s+/);
@@ -236,12 +276,6 @@ async function documents(){
       if(!list.childElementCount)item(list,'div','prefEmpty',lib.answers.length?'No matching answers.':'Add one response or paste a set of questions and answers.')
     }
     input.oninput=()=>{query=input.value;scroll=0;draw()};draw();list.scrollTop=scroll;
-    const end=item(base,'div','prefBottom');
-    const info=item(end,'div');
-    const notice=item(info,'div','prefNotice',message);notice.setAttribute('role','status');
-    item(info,'div','muted',savedHere+'. Include in a queue only when you choose.');
-    const exportBtn=button(end,'Export answers',()=>saveFile(new Blob([answerText(lib.answers)],{type:'text/markdown;charset=utf-8'}),'My answers.md'),'download','quiet');
-    exportBtn.disabled=!lib.answers.length
   }
   function edit(index){
     const entry=lib.answers[index]||{question:'',answer:'',source:''},existing=index!==undefined;

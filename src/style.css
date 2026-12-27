@@ -407,7 +407,7 @@ input:not([type=radio],[type=checkbox],[type=search],[type=file]):focus,textarea
 /* Shared settings navigation. Login fields live exclusively in a native sheet. */
 .settingsNav{display:flex;gap:16px;border-bottom:var(--border);margin:-7px 0 16px}
 .settingsNav button.quiet{border:0;border-bottom:3px solid transparent;border-radius:0;padding:8px 3px 10px;color:var(--muted);gap:7px}
-.settingsNav button.quiet[aria-pressed=true]{border-color:var(--ink);color:var(--ink)}
+.settingsNav button.quiet:is([aria-pressed=true],[aria-selected=true]){border-color:var(--ink);color:var(--ink)}
 .settingsNav button.quiet:hover:not(:disabled){color:var(--ink);border-color:var(--ink);background:transparent}
 .settingsPanel{padding:0 0 5px}
 .settingsPanel h3{font-size:15px;letter-spacing:-.2px;margin:14px 0 4px}
@@ -540,7 +540,7 @@ dialog.profileDialog{width:min(735px,96vw);padding:0;overflow:hidden;max-height:
 .routeHead strong{font-size:13px}
 .regionEntry .resumeBox{margin:0}
 .regionEntry .prefError:empty{display:none}
-.editAddresses{margin:5px 0 15px}
+.editAddresses{margin:5px 0 0}
 .routeCaption{font-size:12px;font-weight:600;overflow-wrap:anywhere}
 .routeFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
 .routeFields .field,.routeFields .dropdown{min-width:0;width:100%}
