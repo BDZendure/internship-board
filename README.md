@@ -34,6 +34,14 @@ Press **⌘R** or reopen the board after importing. The bottom-right corner show
 
 For the standalone board on macOS or Linux, run `python3 scripts/build.py` and open `outputs/Internships.html` in a regular browser window. The same import options apply. Sync uses `/usr/bin/curl`. The standalone build requires Python 3.9+ and Node.js 22+. Only the tests need npm dependencies.
 
+### Employer links
+
+**Open listing** takes you to the employer when the board can match the role. The smaller **Jobright** link keeps the original listing available. If the match is ambiguous or unavailable, **Open Jobright** stays primary. You can also use **Edit** to paste a verified posting URL.
+
+Both daily refresh methods check supported employers’ public Greenhouse, Lever and Ashby boards and use the [Simplify Summer 2027 catalog](https://github.com/SimplifyJobs/Summer2027-Internships) for other companies. The board compares company, title and location locally. It skips duplicate destinations and retries unresolved listings without sending your profile, queue or résumé to the indexes. A lookup failure leaves the ranking and import intact.
+
+To retry existing links without fetching new internships or changing ranks, run `python3 outputs/sync.py --update-links`, then reload the board. Previously matched roles retain their original IDs, notes and status.
+
 ### Sort the board
 
 | Action | Result |
@@ -53,6 +61,8 @@ The first arrow press previews the move. Moving a card only changes your tracker
 Open **Documents** to manage application materials. The board opens on **Résumés**. Switch to **Prompts & answers** to search, edit, import or export [saved answers](#saved-essays-and-pdf). Switching tabs preserves your search while Documents stays open.
 
 For one résumé, click **Choose PDF** or drop a PDF up to 10 MB onto the card. The board saves a local copy. Text extraction is a separate action in [Autofill profile](#autofill-profile). If the copy stalls, the board lets you retry after 20 seconds. For a cloud-only file, download it in Finder first.
+
+**Documents → Résumés → Transcript** stores a separate PDF up to 10 MB for all locations. Choose or drop a file, then download, replace or remove it here. To use it in the Mac browser, enable **Settings → Board → Transcript PDF**. This option starts off and is independent of résumé sharing. Only availability is reported to MCP. The PDF stays out of backups, queue exports and the shared profile.
 
 #### Location profiles
 
@@ -97,11 +107,45 @@ Open the gear or press **⌘,** on the Mac. Under **Board → Appearance**, **Ad
 
 Open **Documents** for your résumé and [reusable essay answers](#saved-essays-and-pdf). For short answers learned during a batch, use [Answer memory](#batch-preparation-and-answer-memory).
 
+#### Background applications on Mac
+
+Open a listing or press **Return** on a selected card to view it in the Mac app. The app accepts public HTTPS job links across recruiting platforms. It follows redirects and opens new-tab application links in the same isolated WebKit window. A listing outside Queue opens for browsing without access to saved materials. If you queue an open listing, open its card again to link the same window without losing your place. The standalone HTML board continues to use your browser.
+
+Press **⌘B** or open **Edit queue → Local browser** with **Local queue (MCP)** enabled. Choose **Prepare new drafts** for the batch or **Prepare in background** for one card. Queued roles keep separate live windows. Adding a role alone never starts preparation. Open a queued card again to return to its live window.
+
+The app checks the destination before sharing data. It recognizes Workday, Greenhouse, Lever, Ashby and Tesla Careers, and checks the employer domain and posting on other sites. Tesla links retain the job ID. On an unfamiliar portal, **Check destination** means you should open the preview and check the hostname, employer and role. If they match, choose **Allow autofill…** in the native toolbar and confirm. Permission applies to the current page and expires on navigation. Close the window to park it and ask the assistant to continue that role. For an intermediary such as Jobright, follow the link to the employer first.
+
+**Share autofill profile** lets background preparation fill matching empty contact fields and supported education and Workday experience fields. Employers may receive edits immediately. Some portals block embedded browsers, use cross-origin frames or require custom controls that need manual input. Unsupported sign-ins, verification, other consents and final submission stay with you.
+
+The Dock and **Edit queue** show how many forms need attention. Click a preview in **Local browser** or on an expanded Queue card to take over that exact window. You can also focus the preview and press Return. A preview shows the portal viewport at the time printed below it. If the image is unavailable, you can still click to open the form.
+
+Visible previews refresh about every five seconds, including for parked windows. They may show personal information from the form. The app keeps the images in memory and excludes them from queue files, exports and MCP. Capturing a preview leaves the portal and the assistant's session undisturbed.
+
+Click the company name under a preview in **Local browser** to see that window’s actions. Choose **Park** to hide a form or **Resume in background** after finishing verification or advancing a step. The red window close button also parks the page. **End session** asks for confirmation before closing the form. Moving a card out of Queue or changing its linked role or profile selection disables automatic filling and previews for the old window.
+
+Use **⌘H** to hide the app. The Mac must stay awake and the app must stay running. The WebKit data store can retain cookies between launches, subject to the employer’s session policy. Quitting, a web process crash or a portal timeout can lose unsaved fields. Live status is separate from saved application progress. Confirm employer receipt before moving a role to Applied.
+
+#### GPT in the local browser
+
+Preparation stays in hidden windows, including when a site fails or a question needs your input. The assistant reports blockers in chat and moves on. Click a preview in **⌘B** whenever you want to take over. Only a verification or review can be brought forward through MCP, and the assistant should wait for your request. The app checks the handoff again when the request arrives.
+
+When `browser_status.background_controls` is true, GPT can work with supported button dropdowns, radio groups, optional cookie banners and Workday employment and education rows. It can confirm the month already displayed in a work calendar and continue through recognized non-final steps. The browser checks each control against the current page. Unsupported controls stay parked. The assistant cannot submit applications.
+
+After upgrading the Mac app, quit and reopen it once, then reconnect the local MCP server. Enable **Local queue (MCP)** and **Share autofill profile** under **Settings → Board**. Enable **Résumé PDF** or **Transcript PDF** for the files you want the assistant to attach. Ask a connected assistant to read `Browser.md` and prepare the selected role in the local browser. The assistant runs in your chat. An open chat with local MCP access is needed for GPT to make decisions. **Prepare in background** on a card by itself runs the built-in autofill.
+
+When `browser_status` reports `form_control`, the assistant can inspect the current form, look up choices, fill empty questions and attach authorized documents. On builds reporting `universal_browser`, it can also use labelled radio groups, checkboxes and Yes/No toggles. If inspection offers a single safe Apply, Application or Next control, `advance` activates that control once. Inspect the result before continuing. There is no command for arbitrary clicks or submission. It sees labels and completion flags for the current document. Existing text values stay in the portal. An explicit continuation is required for parked windows or previously tracked drafts. A review label from a previous launch records history only. Select **Take over** at any time to revoke the session. After five idle minutes the app pauses for input.
+
+The local MCP client exchanges form commands and answers with the Mac app through private named pipes. Temporary request metadata contains a random identifier and expiry. Pages have no MCP access. The tool accepts field IDs from inspection and has no script, arbitrary click, URL, file path or submission action. Employers can receive data immediately and your connected assistant can see the details you authorize. Verification, other consents, unsupported questions and final submission remain manual.
+
+On supported Workday postings, `browser_status.workday_auth` indicates that the running app can use its saved login for an authorized employer. With the claimed task and session, `application_form` accepts `sign_in` and `create_account`. Neither action accepts credentials or a destination. The app checks the employer, role and account form, then activates only the verified account button. When `browser_status.registration_fallback` is enabled, the workflow can try registration once after a verified sign-in attempt returns a missing account, rejected credentials, or the same idle sign-in screen after repeated checks. Only the same session and saved email can use the `creation_available` result. An existing account, confirmed lock, rate limit, verification or consent pauses the workflow. A network timeout alone does not authorize registration. See [the browser instructions](helpers/Browser.md#portal-sign-in) for the sequence.
+
 #### Open an application portal
 
 1. In the Mac app, open **Settings → Accounts → Edit login**. Enter one email and password and choose **Save login → Done**. You can update or remove the pair in the same sheet. Existing Keychain entries are left alone.
-2. Select a queued role and click **Portal…**. If the listing redirects through a job board, paste the employer’s direct Workday, Greenhouse, Lever or Ashby HTTPS job URL. The Mac app remembers the link for that card and strips tracking parameters.
-3. Check the employer shown at the top of the new window and the job on the page. Continue to the account screen if necessary. Choose **Sign in** for an existing account or **Create account** to register. This fills the shared login on a recognized, empty English Workday form. Standard forms send the account request immediately. If the toolbar says **Login filled**, use the matching visible button on the Workday form to finish. The app does not retry, accept terms, or submit a job application. Complete verification and any consent yourself.
+2. Select a queued role and click **Portal…**. If the listing redirects through a job board, paste the employer’s direct HTTPS job URL. The Mac app remembers the link for that card and sends a filtered public URL to the queue helper.
+3. Check the employer shown at the top of the new window and the job on the page. Continue to the account screen if necessary. Choose **Sign in** for an existing account or **Create account** to register. This fills the shared login on a recognized, empty English Workday form. Standard forms send the account request immediately. If the toolbar says **Login filled**, use the matching visible button on the Workday form to finish. Account setup requires you to handle verification and registration terms. The toolbar never submits a job application.
+
+   On Copart’s Workday registration page, the toolbar can fill the login after you check the career-site terms. You still choose **Create Account** on the page. Background actions pause whenever consent appears. A redirect to a separate sign-in page does not confirm registration.
 4. Continue in that Mac window through review. ChatGPT’s browser has a separate session. Other sites and unsupported forms require manual sign-in. The login editor can copy either field. Clipboard managers may capture it even though the app asks for local-only copying and clears its own copy after 30 seconds.
 
 The Mac app stores the pair in an **unencrypted** file at `~/Library/Application Support/<app bundle ID>.login/login.json` outside the project, with owner-only permissions. Apps running as you can read it. A leak at one portal may expose every account using the pair. The board HTML, exports and MCP queue do not receive it. Deleting the local pair does not close accounts or end existing website sessions.
@@ -130,7 +174,7 @@ The [GPT ranking preferences](config/Ranking.md) describe the target employer, w
 
 ### Mac app with local MCP
 
-Move a card to **Queue** and ask a local assistant to read it. There is no file to download and no API key to manage. The assistant can update a card while you review an application. The MCP tools have no browser controls and cannot submit a form.
+Move a card to **Queue** and ask a local assistant to read it. There is no file to download and no API key to manage. The assistant can update a card while you review an application. The local browser tools can inspect and fill a queued form and leave the live window open for review. They have no submission action.
 
 1. Build and open the Mac app. Check **Settings → Board → Local queue (MCP)**. The switch is on by default in the Mac app. The standalone HTML page has its own storage and uses the export workflow below.
 2. Register the server once. In a **trusted project**, add this section to the project's `.codex/config.toml`, using the absolute path to the built helper. Preserve any existing settings. Run `echo "$PWD/outputs/queue_mcp.py"` from the checkout to get the path.
@@ -161,12 +205,35 @@ Move a card to **Queue** and ask a local assistant to read it. There is no file 
 | `prepare_resume` | Stages the PDF matched to the requested task in a private temporary folder on this Mac. The browser needs access to local files to upload it. |
 | `release_resume` | Removes the staged copy for the same task ID, even after the role leaves Queue. Call after use, failure or cancellation. |
 | `update_queue_status` | Marks a queued role **Preparing**, **Ready to review** or **Needs input**. Accepts a step and, for blocked roles, a reason from a fixed list. |
+| `browser_status` | Checks whether the Mac browser is running, whether this role has an eligible HTTPS link, and the current window phase. |
+| `application_form` | Controls one hidden form through `claim`, `inspect`, `sign_in`, `create_account`, `options`, `fill`, `interact`, `advance`, `acknowledge_privacy`, `attach`, `attach_transcript` and `handoff`. Use `interact` only with a control ID returned by inspection. |
+| `control_browser` | Requests `prepare` for a new hidden draft or `show` for a current verification or review. Requests expire in ten seconds and are bound to this app launch. |
 | `get_batch` | Lists task IDs ready for work, being prepared, blocked or awaiting review. |
 | `get_screening_answers` | Fetches local defaults, matching answers and relocation guidance for one verified office. |
 | `request_input` | Records unanswered prompts on one queued application so an agent can continue with others. |
 | `mark_applied` | Moves one currently queued role to Applied when the caller explicitly confirms employer receipt. It cannot verify a receipt independently. |
 
 Changes appear on the next progress check, usually within five seconds while the board is visible and idle. The assistant can use the last synced queue while the app is closed. Reopen the board to see updates. For a local read-only check, run `python3 outputs/queue_mcp.py list`. If the connection is unavailable, check the project and the Settings switch before retrying. Turning off the switch removes the local snapshot and disables these calls. It cannot erase information already shared in a chat.
+
+### Voluntary disclosures
+
+In **Settings → Screening defaults → Voluntary disclosures**, choose **Use matching saved answers** to authorize GPT to reuse your answers when you ask it to prepare applications. Both **Share autofill profile** and **Voluntary disclosures** must be on under **Settings → Board**. Choose **Leave for me** to stop automatic use. New boards start with this setting off.
+
+Under **Autofill profile → Employment**, use the **Race or ethnicity** dropdown to save one answer. East Asian, South Asian and Southeast Asian each match Asian when a form offers only the broader category. Saving Asian alone leaves subgroup questions unanswered.
+
+You can also save sexual orientation, transgender identity, disability now or in the past, and active military service. The disability answer applies only to questions that cover the same time period. These answers are optional. Keep general veteran status under **Settings → Screening defaults**. Protected veteran status is a separate question in Employment.
+
+The assistant requests the shared `demographics` section only for a voluntary question. When `use_saved_disclosures` is on, `get_application_details` returns applicable `inferred_answers` separately from the original values. A non-veteran is not a protected veteran. A person who is not a protected veteran may still be a veteran. Answering No to a combined veteran or active service question requires both negatives. An explicit decline takes precedence. Conflicting answers are flagged for review. The shared employment section uses the same approach to questions about work authorization and sponsorship timing.
+
+### Application terms and privacy notices
+
+In **Settings → Screening defaults → Required terms and conditions**, choose **Accept automatically** to let GPT check required application terms across employers. New boards start with **Leave for me**. Change the setting back at any time to stop new acceptances. An agreement already accepted on an employer’s site stays there.
+
+The Mac app looks for a required, unchecked box with clear wording such as “I agree to the Terms and Conditions.” It leaves mixed agreements, optional checkboxes, signatures, statements that you have read a document, and account registration screens for you. Support depends on how the portal labels the control.
+
+The MCP action is `application_form` with `action=accept_terms`. It takes an inspected field ID for a specific session and task. The app rechecks your setting, the page and the terms before checking one box. Continuing to the next step requires a separate inspection and action. Submission stays manual.
+
+**Settings → Screening defaults** has a separate preference for acknowledging applicant privacy notices. It starts off on new boards. When enabled, GPT can use `application_form` with `acknowledge_privacy` on a required standalone notice that the Mac app identified during inspection. The app rechecks the saved setting, page and field before acting. This setting only covers the notice. Application terms have their own setting.
 
 ### Batch preparation and answer memory
 
@@ -185,9 +252,13 @@ Edit or delete reusable answers under **Edit queue → Batch progress & question
 
 Screening defaults and answer memory live in the owner-only, **unencrypted** `outputs/.screening.json`. Local queue clients can read defaults and applicable answers for queued IDs. Keep passwords, verification codes and sensitive disclosures out of answer memory.
 
-#### Attach a résumé
+#### Attach a résumé or transcript
 
 For a queued role in **Portal…**, use **Attach résumé** on a supported application page. The agent can activate it for an authorized upload. The native app checks the queued link and current URL and looks for one suitable empty résumé field in the main document. It uses the PDF matched to that role when **Résumé PDF** sharing is enabled under **Settings → Board**. Confirm upload success in the employer portal. Unsupported layouts, embedded frames, login challenges and ambiguous fields may require manual help. Login and profile controls remain specific to Workday.
+
+For a transcript, use **Attach transcript** in the same toolbar. The Mac app checks the current task and looks for exactly one empty transcript field before reading the saved PDF, then checks the field again before selecting it. Selecting a document can upload it to the employer immediately. Neither button submits an application.
+
+For delegated applications, check `browser_status.transcript_attachment` for support in the running app and `transcript_available` for a saved, enabled PDF. Use `application_form` with `action=attach_transcript`, the task ID and the existing session, then inspect again. This action never returns a file path or the file contents to the assistant. Use the portal’s manual control when it offers a generic file upload or multiple transcript slots.
 
 ### Optional encrypted export and browser workflow
 
