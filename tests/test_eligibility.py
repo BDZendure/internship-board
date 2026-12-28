@@ -70,7 +70,8 @@ with TemporaryDirectory() as tmp:
                 patch.object(sync,'BOARD',board),patch.object(sync,'listings',return_value=rows), \
                 patch.object(sys,'argv',['sync.py',*args]),patch.object(sys,'stdin',io.StringIO(body)), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            sync.main()
+            with patch.object(sync, 'resolve_links', return_value={}):
+                sync.main()
             return out.getvalue()
     summary = run('--prepare-review','--rerank')
     header = json.loads(summary.splitlines()[0])

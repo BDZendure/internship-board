@@ -34,6 +34,10 @@ with TemporaryDirectory() as d:
     assert f['jobs'][:-1]==feed['jobs'] and f['boardId']==feed['boardId']
     f2,added=sync.write_feed(board,{'a':row},now+86400,['swe'])
     assert len(added)==0 and f2['sync']['lastSuccess']==int(now) and f2['jobs']==f['jobs']
+    direct='https://job-boards.greenhouse.io/example/jobs/123'
+    linked,new=sync.write_feed(board,{},now+86401,[],{row['id']:direct})
+    assert not new and linked['jobs'][-1]['url']==direct
+    assert linked['jobs'][-1]['source']==f['jobs'][-1]['url']
     before=board.read_bytes()
     with patch.object(sync,'BOARD',board),patch.object(sync,'listings',side_effect=ValueError('test outage')):
         try:sync.main()

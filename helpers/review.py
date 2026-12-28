@@ -31,7 +31,7 @@ def facts(row):
     return {k: clean(row[k], limit) for k, limit in fields.items() if row.get(k)}
 
 
-def prepare(board, feed, rows, clock, warnings, rerank=False):
+def prepare(board, feed, rows, clock, warnings, rerank=False, resolve_links=None):
     """Stage only jobs that passed the local degree check, including on re-ranks."""
     entries = []
     filtered = 0
@@ -67,6 +67,9 @@ def prepare(board, feed, rows, clock, warnings, rerank=False):
     batch = dict(token=secrets.token_hex(12), board=feed['boardId'], previous=feed.get('sync'),
                  time=clock, warnings=warnings, checked=len(rows), entries=entries,
                  degreePolicy=DEGREE_POLICY, degreeFiltered=filtered)
+    if resolve_links:
+        # Keep posting URLs out of the text shown to the ranking model.
+        batch['links'] = resolve_links(feed, [e['job'] for e in entries if not e['existing']])
     with tempfile.NamedTemporaryFile(mode='w', dir=board.parent, delete=False, encoding='utf8') as out:
         temp = Path(out.name)
         json.dump(batch, out)

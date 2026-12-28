@@ -13,6 +13,7 @@ import tempfile
 import time
 from urllib.parse import urlparse
 
+import employer_links
 from eligibility import BACHELORS, GRADUATE, degree_status
 
 HERE = Path(__file__).resolve().parent
@@ -161,8 +162,19 @@ def merge(feed,rows,clock,warnings):
     feed['date']=now.strftime('%B %d, %Y')
     return added
 
-def write_feed(board, rows, clock, warnings):
-    return commit(board, lambda feed: merge(feed,rows,clock,warnings))
+def resolve_links(feed, additions):
+    jobs = list(feed['jobs'])
+    for job in additions:
+        jobs.append(dict(job, via='Jobright', url=employer_links.JOBRIGHT+job['sourceId']))
+    return employer_links.resolve(jobs)
+
+
+def write_feed(board, rows, clock, warnings, links=None):
+    def update(feed):
+        added = merge(feed, rows, clock, warnings)
+        employer_links.apply(feed['jobs'], links or {})
+        return added
+    return commit(board, update)
 
 def commit(board, update):
     fd=os.open(board.parent,os.O_RDONLY)
@@ -194,6 +206,7 @@ def main():
     mode.add_argument('--apply-review',metavar='BATCH',help='Validate a complete JSON review on stdin and commit it.')
     parser.add_argument('--rerank',action='store_true',help='Include previously GPT-ranked listings in a new review.')
     parser.add_argument('indices',type=int,nargs='*')
+    mode.add_argument('--update-links',action='store_true',help='Look up employer links for existing Jobright cards only.')
     mode.add_argument('--preview',action='store_true',help='Read the feed without changing the board.')
     args=parser.parse_args()
     if args.rerank and not args.prepare_review:parser.error('--rerank needs --prepare-review')
@@ -209,7 +222,9 @@ def main():
             def apply(feed):
                 pending=review.load(BOARD,batch['token'])
                 if pending!=batch:raise ValueError('Pending batch changed.')
-                return review.merge(feed,batch,decisions)
+                added = review.merge(feed,batch,decisions)
+                employer_links.apply(feed['jobs'], batch.get('links', {}))
+                return added
             feed,added=commit(BOARD,apply)
         except (ValueError,RuntimeError) as exc:
             raise SystemExit('Ranking not applied. '+str(exc)) from exc
@@ -219,6 +234,14 @@ def main():
         if batch['warnings']:raise SystemExit('Partial refresh. Retry '+', '.join(batch['warnings']))
         return
     feed=read_board(BOARD.read_text())
+    if args.update_links:
+        links = resolve_links(feed, [])
+        if links:
+            feed, changed = commit(BOARD, lambda current: employer_links.apply(current['jobs'], links))
+        else:
+            changed = []
+        print('Updated', len(changed), 'links.', sum(bool(employer_links.source_id(j)) for j in feed['jobs']), 'still use Jobright.')
+        return
     clock=time.time()
     previous=feed.get('sync',{}).get('lastSuccess') or clock
     since=max(clock-7*DAY,min(clock-DAY,previous-2*3600))
@@ -232,10 +255,14 @@ def main():
         raise SystemExit('No complete source feeds. Kept the last good board.')
     if args.prepare_review:
         import review
-        review.show(review.prepare(BOARD,feed,rows,clock,warnings,args.rerank))
+        review.show(review.prepare(BOARD,feed,rows,clock,warnings,args.rerank,resolve_links))
         return
     if args.preview:added=merge(feed,rows,clock,warnings)
-    else:feed,added=write_feed(BOARD,rows,clock,warnings)
+    else:
+        # Do network I/O outside the board lock. Recheck IDs when merging.
+        preview = dict(feed, jobs=list(feed['jobs']))
+        links = resolve_links(feed, merge(preview, rows, clock, warnings))
+        feed,added=write_feed(BOARD,rows,clock,warnings,links)
     print('Checked',len(rows),'unique roles. Added',len(added),'to',len(feed['jobs']),'total.')
     for j in sorted(added,key=lambda j:j['tier']):
         print(LABELS[j['tier']],j['company'],j['role'][:95],j['location'][:30],j['reason'])

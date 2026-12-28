@@ -40,27 +40,32 @@ function openLibrary(){
     req.onsuccess=()=>resolve(req.result)
   })
 }
-async function libraryTransaction(change){
+// A transcript is private to Documents. It never enters résumé routing,
+// automatic extraction, backups, the shared application profile or queue exports.
+function libraryTransaction(change){return documentRecord('current',change)}
+function transcriptTransaction(change){return documentRecord('transcript',change)}
+async function documentRecord(key,change){
+  const library=key==='current';
   const db=await openLibrary();
   try{
     return await new Promise((resolve,reject)=>{
       const tx=db.transaction('private',change?'readwrite':'readonly'),store=tx.objectStore('private');
       let result,problem;
-      const req=store.get('current');
+      const req=store.get(key);
       req.onsuccess=()=>{
         try{
-          const old=req.result||startLibrary();
-          if(old.regions===undefined&&presetRegions)old.regions=presetRegions;
+          const old=req.result||(library?startLibrary():{revision:0,file:null});
+          if(library&&old.regions===undefined&&presetRegions)old.regions=presetRegions;
           if(!change){result=old;return}
           if(change.revision!==old.revision)throw Error('Documents changed in another tab. Reopen Documents to load the new version.');
-          if(answerText(change.answers).length>answerLimit)throw Error('Answer library is too large. Shorten your import.');
+          if(library&&answerText(change.answers).length>answerLimit)throw Error('Answer library is too large. Shorten your import.');
           result={...change,revision:old.revision+1};
-          store.put(result,'current')
+          store.put(result,key)
         }catch(error){problem=error;tx.abort()}
       };
       tx.oncomplete=()=>{
         resolve(result);
-        if(change&&mirror&&localQueue&&(share.answers||share.resume||share.profile))syncProfileMirror()
+        if(change&&mirror&&localQueue&&(library?sharingEnabled():share.transcript))syncProfileMirror()
       };
       tx.onabort=()=>reject(problem||Error('Could not save. Check available browser storage and try again.'))
     })
@@ -119,8 +124,8 @@ async function protectSnapshot(data,snapshot){
 async function documents(){
   const base=popup('Documents');modal.classList.add('preferences');
   const busy=item(base,'p','muted','Loading your materials…');
-  let lib;
-  try{lib=await libraryTransaction()}catch{
+  let lib,transcript;
+  try{[lib,transcript]=await Promise.all([libraryTransaction(),transcriptTransaction()])}catch{
     busy.textContent='Local storage is unavailable. Reopen the board with local data enabled.';return
   }
   if(!modal.open||!base.contains(busy))return;
@@ -138,9 +143,13 @@ async function documents(){
     for(const b of buttons)b.disabled=true;
     const oldGuard=canLeave;canLeave=()=>false;
     try{
-      lib=await libraryTransaction({...lib,...change});
-      const panel=document.querySelector('.ticket.chosen .jobProfile'),job=current();
-      if(panel&&job)showJobProfile(panel,job);
+      if(Object.hasOwn(change,'transcript')){
+        transcript=await transcriptTransaction({revision:transcript.revision,file:change.transcript})
+      }else{
+        lib=await libraryTransaction({...lib,...change});
+        const panel=document.querySelector('.ticket.chosen .jobProfile'),job=current();
+        if(panel&&job)showJobProfile(panel,job)
+      }
       home(message)
     }catch(e){canLeave=oldGuard;feedback.textContent=e.message}
     finally{saving=false;for(const b of buttons)b.disabled=false}
@@ -208,16 +217,23 @@ async function documents(){
       }
       button(panel,'Edit linked addresses',()=>openProfile('addresses'),'person','quiet editAddresses').id='editAddresses'
     }else pdfBox(panel,'fallback');
+    const school=item(panel,'section','transcriptEntry');
+    item(school,'h3','','Transcript');
+    item(school,'p','muted routeNote','One PDF for all locations. Kept locally and excluded from backups. '+
+      (mirror?(share.transcript?'Browser attachment is enabled for queued applications.':'Enable browser attachment in Settings → Board → Transcript PDF.'):'Download it here to attach it when requested.'));
+    pdfBox(school,'transcript');
     function pdfBox(container,key){
-      const pdf=resumeAt(lib,key),property=key==='primary'?'regionalResume':'resume';
-      const file=item(container,'div','resumeBox');file.id='resume-'+key;file.append(icon('document'));
+      const academic=key==='transcript',title=academic?'Transcript':'Résumé',noun=title.toLowerCase();
+      const pdf=academic?transcript.file:resumeAt(lib,key);
+      const property=academic?'transcript':key==='primary'?'regionalResume':'resume';
+      const file=item(container,'div','resumeBox');file.id=academic?'transcriptPDF':'resume-'+key;file.append(icon('document'));
       const desc=item(file,'div','fileDesc');
-      item(desc,'strong','',pdf?pdf.name:'Drop your résumé here');
+      item(desc,'strong','',pdf?pdf.name:'Drop your '+noun+' here');
       item(desc,'span','muted',pdf?Math.max(1,Math.round(pdf.size/1024))+' KB · '+savedHere:'PDF up to 10 MB');
-      const fileInput=item(file,'input');fileInput.type='file';fileInput.accept='.pdf,application/pdf';fileInput.hidden=true;fileInput.setAttribute('aria-label',lib.regions?cityLabel(lib.regions[key])+' résumé':'Résumé PDF');
+      const fileInput=item(file,'input');fileInput.type='file';fileInput.accept='.pdf,application/pdf';fileInput.hidden=true;fileInput.setAttribute('aria-label',academic?'Transcript PDF':lib.regions?cityLabel(lib.regions[key])+' résumé':'Résumé PDF');
       if(pdf){
-        button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download résumé');
-        button(file,'',()=>{if(confirm('Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit({[property]:null},err,'Résumé removed.')},'x','quiet','Remove résumé')
+        button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download '+noun);
+        button(file,'',()=>{if(confirm(academic?'Remove your saved transcript from Documents?':'Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit({[property]:null},err,title+' removed.')},'x','quiet','Remove '+noun)
       }
       const caption=pdf?'Replace':'Choose PDF';
       const choose=button(file,caption,()=>{
@@ -234,7 +250,7 @@ async function documents(){
           const attachment=await read();
           if(!attachment||!base.contains(file)||!modal.open)return;
           choose.textContent='Saving…';
-          await commit({[property]:attachment},err,'Résumé saved.')
+          await commit({[property]:attachment},err,title+' saved.')
         }catch(error){err.textContent=error?.message||String(error||'Could not copy the PDF. Try a local file.')}
         finally{fileInput.value='';choose.disabled=false;choose.textContent=caption}
       }
@@ -246,7 +262,7 @@ async function documents(){
       file.ondragleave=()=>file.classList.remove('over');
       file.ondrop=e=>{
         e.preventDefault();file.classList.remove('over');
-        if(e.dataTransfer.files.length!==1){err.textContent='Drop one résumé PDF at a time.';return}
+        if(e.dataTransfer.files.length!==1){err.textContent='Drop one '+noun+' PDF at a time.';return}
         const dropped=e.dataTransfer.files[0];
         return addFile(()=>browserAttachment(dropped))
       };

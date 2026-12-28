@@ -2,6 +2,16 @@
 // transferable board state or queue exports. MCP sharing is configured separately.
 const profileStoreKey='autofill-profile-v1';
 const emptyProfile=()=>({personal:{},employment:{},experience:[],education:[]});
+const asianBackgrounds=['East Asian','South Asian','Southeast Asian'];
+function normalizeEmployment(p){
+  // Read the old two-dropdown profile without writing to storage until the next save.
+  if(!p)return;
+  if(p.raceDetail&&(!p.race||(p.race==='Asian'&&asianBackgrounds.includes(p.raceDetail)))){
+    p.race=p.raceDetail
+  }
+  delete p.raceDetail;
+  delete p.currentDisability
+}
 async function profileRecord(update){
   const db=await openLibrary();
   try{
@@ -11,7 +21,7 @@ async function profileRecord(update){
       let record,problem;
       get.onsuccess=()=>{
         record=get.result||{revision:0,data:emptyProfile()};
-        if(!update)return;
+        if(!update){normalizeEmployment(record.data.employment);return}
         if(update.revision!==record.revision){
           problem=Error('Profile changed in another window. Reopen it before saving.');tx.abort();return
         }
@@ -233,11 +243,20 @@ async function openProfile(section){
     const decline='Prefer not to answer';
     field(grid,p,'gender','Gender',['Woman','Man','Nonbinary','Another identity',decline]);
     field(grid,p,'pronouns','Pronouns');
-    field(grid,p,'race','Race or ethnicity',['American Indian or Alaska Native','Asian','Black or African American','Hispanic or Latino','Middle Eastern or North African','Native Hawaiian or Pacific Islander','White','Two or more races','Another identity',decline]);
+    field(grid,p,'sexualOrientation','Sexual orientation',['Heterosexual or straight','Gay','Lesbian','Bisexual','Asexual','Pansexual','Queer','Questioning','Another orientation',decline]);
+    field(grid,p,'transgender','Do you identify as transgender?',[...bool,decline]);
+    field(grid,p,'identity','Additional self-description','text',2);
+    grid=group('Race and ethnicity','East Asian, South Asian and Southeast Asian also match “Asian” on forms with broader categories.');
+    const races=['American Indian or Alaska Native','Asian',...asianBackgrounds,'Black or African American','Hispanic or Latino','Middle Eastern or North African','Native Hawaiian or Pacific Islander','White','Two or more races','Another identity',decline];
+    // Keep an older, differently worded selection visible until the user changes it.
+    if(p.race&&!races.includes(p.race))races.splice(-1,0,p.race);
+    field(grid,p,'race','Race or ethnicity',races);
     field(grid,p,'hispanic','Hispanic or Latino?',[...bool,decline]);
-    field(grid,p,'disability','Disability status',['Yes, now or in the past','No, never',decline]);
+    grid=group('Disability');
+    field(grid,p,'disability','Disability now or in the past',['Yes, now or in the past','No, never',decline],2);
+    grid=group('Military service','Set military veteran status in Settings → Screening defaults. A “No” there also answers protected veteran questions. Active service is separate.');
     field(grid,p,'veteran','Protected veteran status',['Protected veteran','Not a protected veteran',decline]);
-    field(grid,p,'identity','Additional self-description','text',2)
+    field(grid,p,'activeMilitary','Currently serving in the U.S. Armed Forces?',[...bool,decline])
   }
   function historyList(){
     const work=active==='experience',rows=data[active],unit=work?'position':'school';
@@ -399,11 +418,22 @@ $('profile').onclick=openProfile;
 
 // Only this limited projection can be requested by the native Workday toolbar.
 // Voluntary disclosures and eligibility answers stay on the board.
+async function disabilityFormName(personal){
+  if(!personal.firstName?.trim()||!personal.lastName?.trim())return '';
+  try{
+    if(!share.profile||!share.demographics||!screeningBridge)return '';
+    const desk=JSON.parse(await screeningBridge.postMessage(''));
+    if(desk?.board!==feed.boardId||desk.defaults?.useVoluntary!=='Yes'||!share.profile||!share.demographics)return '';
+    return [personal.firstName,personal.middleName,personal.lastName].map(part=>part?.trim()).filter(Boolean).join(' ')
+  }catch{return ''}
+}
 async function profileForWorkday(jobURL){
   const {data}=await profileRecord(),lib=await libraryTransaction();
   const personal=routedPersonal(data,lib,lib.regions?portalJob(jobURL):null);
+  const disabilityName=await disabilityFormName(personal);
   const pick=(record,keys)=>Object.fromEntries(keys.filter(k=>typeof record[k]==='string'&&record[k].trim()).map(k=>[k,record[k].trim()]));
   return {
+    ...(disabilityName?{disabilityName}:{}),
     personal:pick(personal,['firstName','lastName','middleName','street','unit','city','state','postalCode','email','phone','linkedin','github']),
     experience:data.experience.map(r=>pick(r,['employer','title','location','start','end','description'])),
     education:data.education.map(r=>pick(r,['school','degree','major','start','graduation','gpa']))

@@ -46,6 +46,22 @@ Another Lab | Widget | Vue      January 2024 - Present`;
   for(const name of ['authorization','sponsorship','gender','disability','race','veteran']){
     assert.equal(el('#profile-'+name).value,'');assert(el('#profile-'+name+'Button'));
   }
+  assert(!el('#profile-raceDetail')&&!el('#profile-currentDisability'));
+  const voluntary={race:'Southeast Asian',sexualOrientation:'Prefer not to answer',
+    transgender:'No',activeMilitary:'Yes'};
+  for(const [key,value] of Object.entries(voluntary)){
+    const id='#profile-'+key;
+    assert(el(id+'Button'),'Missing profile dropdown '+key);
+    assert.equal(el(id).value,'');
+    assert([...el(id).options].some(o=>o.value==='Prefer not to answer'));
+    set(id,value);
+  }
+  const options=[...el('#profile-race').options].map(o=>o.value);
+  assert.deepEqual(options.slice(options.indexOf('Asian'),options.indexOf('Asian')+4),
+    ['Asian','East Asian','South Asian','Southeast Asian']);
+  for(const key of ['gender','disability','veteran'])assert.equal(el('#profile-'+key).value,'');
+  set('#profile-disability','Yes, now or in the past');
+  set('#profile-veteran','Not a protected veteran');
   set('#profile-authorization','Yes');set('#profile-gender','Prefer not to answer');
   click('#profile-experience');
   assert.equal(el('#profile-experience-0-employer').value,'Demo Labs');
@@ -68,6 +84,9 @@ Another Lab | Widget | Vue      January 2024 - Present`;
   click('#close');click('#profile');await wait();
   assert.equal(el('#profile-city').value,'Keep me');
   click('#profile-employment');assert.equal(el('#profile-authorization').value,'Yes');
+  for(const [key,value] of Object.entries(voluntary))assert.equal(el('#profile-'+key).value,value);
+  assert.equal(el('#profile-disability').value,'Yes, now or in the past');
+  assert.equal(el('#profile-veteran').value,'Not a protected veteran');
   click('#importProfile');set('#resumeText',resume);click('#previewResume');click('#applyResume');
   click('#profile-experience');assert(!el('#profile-experience-2-employer'));
   const portal=await w.profileForWorkday();
@@ -78,6 +97,7 @@ Another Lab | Widget | Vue      January 2024 - Present`;
   assert(!JSON.stringify(await w.libraryTransaction()).includes('Demo Labs'));
   for(const t of [JSON.stringify(w.localStorage),JSON.stringify(outbox),w.boardSnapshot(null)]){
     assert(!t.includes('Demo Labs')&&!t.includes('Prefer not to answer')&&!t.includes('Keep me'));
+    assert(!t.includes('Southeast Asian')&&!t.includes('activeMilitary'));
   }
   second=board();second.click('#profile');await wait();second.set('#profile-city','Old change');
   click('#profile-personal');set('#profile-city','New city');w.confirm=()=>false;click('#close');assert(el('#modal').open);
@@ -85,6 +105,25 @@ Another Lab | Widget | Vue      January 2024 - Present`;
   assert.match(second.el('#profileFeedback').textContent,/changed/i);
   click('#clearProfile');await wait();assert.equal(el('#profile-firstName').value,'');click('#close');
   click('#profile');await wait();assert.equal(el('#profile-city').value,'');
+  click('#close');
+  for(const [race,raceDetail,expected] of [
+    ['Asian','East Asian','East Asian'],['','South Asian','South Asian'],
+    ['Asian','Prefer not to answer','Asian'],['Prefer not to answer','South Asian','Prefer not to answer'],
+    ['White','White or European','White'],['','White or European','White or European']
+  ]){
+    const {revision,data}=await w.profileRecord();
+    data.employment={race,raceDetail,disability:'No, never',currentDisability:'No'};
+    await w.profileRecord({revision,data});
+    click('#profile');await wait();click('#profile-employment');
+    assert.equal(el('#profile-race').value,expected);
+    assert.equal(el('#profile-disability').value,'No, never');
+    assert(el('#saveProfile').disabled);
+    set('#profile-race',expected==='Asian'?'South Asian':'Asian');
+    click('#saveProfile');await wait();click('#close');
+    const saved=(await w.profileRecord()).data.employment;
+    assert.equal(saved.race,expected==='Asian'?'South Asian':'Asian');
+    assert(!('raceDetail' in saved||'currentDisability' in saved));
+  }
   console.log('PASS local autofill profile, résumé extraction and deduplication, privacy, edit safety, stale windows and clearing.');
  }finally{w.close();second?.w.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
