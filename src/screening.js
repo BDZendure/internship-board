@@ -66,7 +66,13 @@ async function openScreening(active='questions',panel=null){
     add('anyEmployer','Authorized for any U.S. employer');
     grid=section('Background questions','Used for matching questions on queued applications. Leave an answer unset to decide each time.');
     for(const [key,title] of [['referral','Employee referral'],['relationship','Family or close personal relationship'],['adult','At least 18 years old'],['clearance','Hold a security clearance'],['noncompete','Restrictive noncompete'],['felony','Felony conviction'],['veteran','Military veteran']])add(key,title);
-    item(body,'p','muted','Your contact details, work history, sponsorship and voluntary answers are in Autofill profile.')
+    grid=section('Voluntary disclosures','GPT can use matching answers from Autofill profile → Employment and direct implications of your saved answers. Ambiguous or conflicting answers stay blank.');
+    add('useVoluntary','For future applications',[['Leave for me',''],['Use matching saved answers','Yes']],true);
+    if(!share.demographics)item(body,'p','muted','To use saved answers, enable Share autofill profile and Voluntary disclosures in Settings → Board.');
+    grid=section('Privacy notices','For required, standalone applicant privacy acknowledgments only.');
+    add('privacyAcknowledgment','Applicant privacy acknowledgment',[['Leave for me',''],['Acknowledge automatically','Yes']],true);
+    grid=section('Application terms','Allow GPT to accept required terms on supported applications. Optional choices, claims that you’ve read a document, signatures and submission stay with you.');
+    add('requiredTerms','Required terms and conditions',[['Leave for me',''],['Accept automatically','Yes']],true)
   }
   const scopes=[['This application','once'],['This company','company'],['All applications','all']];
   function inbox(){

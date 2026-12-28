@@ -70,7 +70,7 @@ async function sharedDetails(snapshot){
     education:data.education.filter(nonempty).map(r=>pick(r,'school degree major start graduation gpa scale location'))
   }:{};
   if(hasProfile&&share.employment)details.employment=pick(data.employment,'authorization sponsorship sponsorshipNow sponsorshipFuture');
-  if(hasProfile&&share.demographics)details.demographics=pick(data.employment,'gender pronouns race hispanic disability veteran identity');
+  if(hasProfile&&share.demographics)details.demographics=pick(data.employment,'gender pronouns race hispanic sexualOrientation transgender disability veteran activeMilitary identity');
   const envelope={version:2,files:true,purpose:'autofill',board:snapshot.board,
     task_ids:snapshot.roles.map(r=>r.task_id),sections:Object.keys(details),revision,synced_at:new Date().toISOString()};
   if(share.answers&&docs?.answers?.length){
