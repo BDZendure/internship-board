@@ -5,19 +5,46 @@ let localQueue=false,lastMirror,retryMirror,mirrorWarning='';
 if(mirror){
   try{localQueue=localStorage.getItem(mirrorKey)!=='off'}catch{}
 }
-function publicLink(raw){
+// A few portals route entirely through a public job ID after the hash.
+// Never copy arbitrary fragments, which can contain OAuth callback values.
+function jobFragment(hash){
+  if(!universalBrowser)return '';
+  return hash.match(/^#!?\/?(?:jobs?|apply|postings?|positions?|requisitions?)\/(?:[0-9]{1,24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?(?=\?|$)/i)?.[0]||''
+}
+function listingKey(raw){
+  const [base,hash='']=cleanUrl(raw).split('#');
+  return base+jobFragment('#'+hash)
+}
+// Mirror the Mac window's public DNS and HTTPS checks before sharing a
+// posting. Reject ambiguous input before URL can normalize it.
+function applicationURL(raw){
+  if(universalBrowser&&(typeof raw!=='string'||!/^https:\/\/[^/?#]+/i.test(raw)||
+     /^https:\/\/[^/?#]*@/i.test(raw)||/[\\\s\x00-\x1f\x7f]/.test(raw)))return null;
   const link=cleanUrl(raw);
-  if(!link)return '';
-  // Drop fragments, tracking parameters and private query data. Keep public posting IDs.
+  if(!link)return null;
   const url=new URL(link);
-  url.hash='';
+  if(universalBrowser){
+    const dns=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
+    if(url.port||link.length>8192||url.hostname.length>253||!dns.test(url.hostname)||
+       /(^|\.)(localhost|local|internal|home\.arpa)$/.test(url.hostname))return null
+  }
+  return url
+}
+function publicLink(raw){
+  const url=applicationURL(raw);
+  if(!url)return '';
+  // Drop tracking parameters and private query data. Keep public posting IDs.
+  url.hash=jobFragment(url.hash);
   for(const k of [...url.searchParams.keys()]){
+    if(url.origin==='https://careers.point72.com'&&url.pathname==='/CSJobDetail'&&k==='jobCode'&&
+       url.searchParams.getAll(k).length===1&&/^CSS-\d+$/.test(url.searchParams.get(k)))continue;
     if(!/^(gh_jid|job_?id|job|req_?id|requisition_?id|id|posting_?id|vacancy_?id)$/i.test(k))url.searchParams.delete(k)
   }
   return url.href
 }
+const portalKey=job=>'workday-link-'+feed.boardId+'-'+job.id;
 function directLink(j){
-  try{return portalLink(localStorage.getItem('workday-link-'+feed.boardId+'-'+j.id))||portalLink(j.url)}
+  try{return portalLink(localStorage.getItem(portalKey(j)))||portalLink(j.url)}
   catch{return portalLink(j.url)}
 }
 function queueData(){
@@ -31,8 +58,8 @@ function queueData(){
     const employer=prior.filter(p=>normal(j.company)===normal(p.company));
     const sameLink=prior.some(p=>(url&&publicLink(p.url)===url)||(direct&&direct===directLink(p)));
     const history={same_link:!!sameLink,same_title:employer.some(p=>normal(p.role)===normal(j.role)),employer_count:employer.length};
-    return {history,profileOverride:st.profileOverride,application_url:direct,task_id:st.task?.id||st.queueId,company:j.company,role:j.role,location:j.location||'',
-      priority:tiers[j.tier]||'Maybe',url:publicLink(j.url),status:st.task?.state||'draft',sequence:st.task?.sequence||0}
+    return {history,profileOverride:st.profileOverride,application_url:publicLink(direct),task_id:st.task?.id||st.queueId,company:j.company,role:j.role,location:j.location||'',
+      priority:tiers[j.tier]||'Maybe',url,status:st.task?.state||'draft',sequence:st.task?.sequence||0}
   });
   return JSON.stringify({version:1,board:feed.boardId,roles})
 }
