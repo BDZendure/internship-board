@@ -13,17 +13,18 @@
  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--canvas);
  font-synthesis:none;-webkit-font-smoothing:antialiased
 }
-/* Warm graphite surfaces, with lighter outlines reserved for focus and selection. */
+/* On graphite, lighter offset shadows keep raised surfaces distinct. */
 :root[data-theme=dark]{
  color-scheme:dark;
  --canvas:#141413;--paper:#232321;--ink:#edece5;--title:#f4f3ed;--summary:#cecdc5;--muted:#b4b3aa;
- --line:#43433e;--subtle:#363632;--faint:#2c2c29;--selected:#3a3a35;--edge:#565650;--depth:#0a0a09;
+ --line:#43433e;--subtle:#363632;--faint:#2c2c29;--selected:#3a3a35;--edge:#565650;--depth:#797970;
+ --popout-shadow:#aaa99e;
  --yellow:#f0c46d;--yellow-ink:#2b2010;--yellow-hover:#f8d38a;--gold:#e7bc70;--warm:#3d3222;
  --green:#88cfaa;--mint:#203a2e;--red:#f09b8e;--blush:#432925;
- --control-line:#51514a;--control-hover:#86857b;--key-line:#54544d;--key-ink:#d1d0c7;--key-shadow:var(--depth);
- --control-shadow:var(--depth);--highlight:#383124;--option-active:#433824;--option-hover:#52432b;
+ --control-line:#51514a;--control-hover:#86857b;--key-line:#54544d;--key-ink:#d1d0c7;--key-shadow:var(--line);
+ --control-shadow:var(--line);--highlight:#383124;--option-active:#433824;--option-hover:#52432b;
  --disabled-day:#797970;--day-dot:var(--gold);--counter:#32322e;--saved-counter:var(--warm);
- --dim-icon:#a6a69e;--day-ink:#c5c4bb;--card-line:#464640;--card-shadow:var(--depth);
+ --dim-icon:#a6a69e;--day-ink:#c5c4bb;--card-line:#464640;--card-shadow:var(--selected);
  --strength-off:#57574f;--strength-on:#afafa5;--strength-high:var(--gold);--grip:#909087;
  --warning:#423521;--backdrop:#050503ab;--drop-line:#77776d;--progress-ink:#edc982;--entry-line:#50504a
 }
@@ -73,7 +74,7 @@ kbd{min-width:19px;height:19px;padding:0 4px;display:inline-flex;align-items:cen
 .filters .dropdown.filtered{background:var(--highlight);border-color:var(--ink);box-shadow:0 1px 0 var(--depth,var(--ink))}
 .field .dropdown{font-weight:450;box-shadow:none;height:auto}.field input[type=date],.field .dropdown{min-height:39px}
 .dropdown:is(:hover,[aria-expanded=true]):not(:disabled){border-color:var(--ink);box-shadow:0 2px 0 var(--depth,var(--ink));background:var(--paper)}
-.choiceList{position:fixed;z-index:30;background:var(--paper);color:var(--ink);border:var(--rule);border-radius:7px;box-shadow:2px 3px 0 var(--depth,var(--edge));padding:4px;width:max-content;max-width:calc(100vw - 20px);overflow:auto;overscroll-behavior:contain;scroll-padding:4px;font-size:13px;line-height:1.35;user-select:none}
+.choiceList{position:fixed;z-index:30;background:var(--paper);color:var(--ink);border:var(--rule);border-radius:7px;box-shadow:2px 3px 0 var(--popout-shadow,var(--edge));padding:4px;width:max-content;max-width:calc(100vw - 20px);overflow:auto;overscroll-behavior:contain;scroll-padding:4px;font-size:13px;line-height:1.35;user-select:none}
 #tierOptions{width:199px}#roleTierOptions{width:143px}
 .choice{display:flex;align-items:center;gap:9px;cursor:pointer;min-height:35px;border-radius:4px;padding:7px 9px;white-space:nowrap;font-weight:500}
 .choice .strength,.dropdown .strength{justify-content:center;min-width:15px}
@@ -142,11 +143,11 @@ button.swap{margin-right:-5px}.swap .icon{width:17px;height:17px}.side .lanehead
 .ticket{position:relative;user-select:none;-webkit-user-select:none;cursor:grab;overflow-wrap:anywhere;border:1px solid var(--card-line);border-radius:8px;box-shadow:0 2px 0 var(--card-shadow);background:var(--paper);padding:15px 16px;transition:box-shadow .11s,border-color .1s,transform .12s}
 .ticket+.ticket{margin-top:12px}
 .ticket:has(+.day){margin-bottom:6px}
-:where(#applied,#dismissed) .ticket{border-color:color-mix(in srgb,var(--accent) 36%,var(--paper));box-shadow:0 2px var(--depth,color-mix(in srgb,var(--accent) 17%,var(--paper)))}
-.lane .ticket:hover{border-color:var(--accent);box-shadow:0 3px 0 var(--depth,color-mix(in srgb,var(--accent) 28%,var(--paper)));transform:translateY(-1px)}
-.lane .ticket.chosen{border-color:var(--accent);box-shadow:0 0 0 .5px var(--accent),2px 3px 0 var(--depth,var(--accent));transform:none;z-index:1}
+:where(#applied,#dismissed) .ticket{border-color:color-mix(in srgb,var(--accent) 36%,var(--paper));box-shadow:0 2px color-mix(in srgb,var(--accent) 17%,var(--paper))}
+.lane .ticket:hover{border-color:var(--accent);box-shadow:0 3px 0 color-mix(in srgb,var(--accent) 28%,var(--paper));transform:translateY(-1px)}
+.lane .ticket.chosen{border-color:var(--accent);box-shadow:0 0 0 .5px var(--accent),2px 3px 0 var(--selection-shadow,var(--accent));transform:none;z-index:1}
 .ticket:focus-visible{outline:0}.lane .ticket:focus-visible:not(.chosen){outline:2px solid var(--accent)}
-.lane .ticket.armed{background:color-mix(in srgb,var(--tint) 55%,var(--paper));outline:2px solid var(--accent);outline-offset:-1px;box-shadow:2px 3px 0 var(--depth,var(--accent));border-color:var(--accent)}
+.lane .ticket.armed{background:color-mix(in srgb,var(--tint) 55%,var(--paper));outline:2px solid var(--accent);outline-offset:-1px;box-shadow:2px 3px 0 var(--selection-shadow,var(--accent));border-color:var(--accent)}
 .ticketTitle{display:flex;align-items:flex-start;gap:12px}
 .titleBody{flex:auto;min-width:0}
 .org{font-size:14px;line-height:20px;gap:5px 11px;flex-wrap:wrap}.org strong{font-weight:690;letter-spacing:-.12px}
@@ -200,7 +201,7 @@ footer button.quiet{font-weight:450;padding:4px 0;min-height:25px}
 .actionTip.below:after{bottom:auto;top:-4px}
 .actionTip kbd{background:transparent;box-shadow:none;border-color:#ffffff70;color:inherit;min-width:24px;height:20px;font-size:15px}.plusSign{opacity:.72}
 #warning,.autoCheck{background:var(--warning);padding:8px 14px;font-size:12px}
-dialog{background:var(--paper);color:var(--ink);border:var(--rule);border-radius:8px;padding:18px 22px;max-height:92dvh;overflow:auto;width:min(510px,94vw);box-shadow:3px 4px 0 var(--depth,var(--edge))}
+dialog{background:var(--paper);color:var(--ink);border:var(--rule);border-radius:8px;padding:18px 22px;max-height:92dvh;overflow:auto;width:min(510px,94vw);box-shadow:3px 4px 0 var(--popout-shadow,var(--edge))}
 dialog::backdrop{background:var(--backdrop)}
 .modalTop,.keyRow{justify-content:space-between}.modalTop{padding-bottom:12px;border-bottom:var(--border);margin-bottom:12px}
 #content{font-size:13px;line-height:1.5}#content p{margin:9px 0}.section,.caption,.formLabel{display:block;font-weight:600;margin:12px 0 5px}
@@ -425,7 +426,11 @@ input:not([type=radio],[type=checkbox],[type=search],[type=file]):focus,textarea
  border-color:#000;outline:3px solid #000;outline-offset:2px;background:var(--paper)
 }
 
-[data-theme=dark] :is(.primary,#add):not(:disabled){border-color:var(--yellow)}
+[data-theme=dark] :is(dialog,.choiceList){border-color:var(--popout-shadow)}
+[data-theme=dark] .choiceList{--paper:var(--faint)}
+[data-theme=dark] .monthDay:hover:enabled{background:var(--selected)}
+[data-theme=dark] .ticket{--selection-shadow:color-mix(in srgb,var(--accent) 70%,var(--paper))}
+[data-theme=dark] :is(.primary,#add):not(:disabled){border-color:var(--yellow);--depth:#ac813a}
 [data-theme=dark] .divider:is(:hover,:focus-visible,.held):before{background:var(--muted)}
 [data-theme=dark] :focus-visible{outline-color:var(--yellow)}
 [data-theme=dark] :is(.search,.prefSearch):focus-within,
