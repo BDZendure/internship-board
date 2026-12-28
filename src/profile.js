@@ -418,11 +418,22 @@ $('profile').onclick=openProfile;
 
 // Only this limited projection can be requested by the native Workday toolbar.
 // Voluntary disclosures and eligibility answers stay on the board.
+async function disabilityFormName(personal){
+  if(!personal.firstName?.trim()||!personal.lastName?.trim())return '';
+  try{
+    if(!share.profile||!share.demographics||!screeningBridge)return '';
+    const desk=JSON.parse(await screeningBridge.postMessage(''));
+    if(desk?.board!==feed.boardId||desk.defaults?.useVoluntary!=='Yes'||!share.profile||!share.demographics)return '';
+    return [personal.firstName,personal.middleName,personal.lastName].map(part=>part?.trim()).filter(Boolean).join(' ')
+  }catch{return ''}
+}
 async function profileForWorkday(jobURL){
   const {data}=await profileRecord(),lib=await libraryTransaction();
   const personal=routedPersonal(data,lib,lib.regions?portalJob(jobURL):null);
+  const disabilityName=await disabilityFormName(personal);
   const pick=(record,keys)=>Object.fromEntries(keys.filter(k=>typeof record[k]==='string'&&record[k].trim()).map(k=>[k,record[k].trim()]));
   return {
+    ...(disabilityName?{disabilityName}:{}),
     personal:pick(personal,['firstName','lastName','middleName','street','unit','city','state','postalCode','email','phone','linkedin','github']),
     experience:data.experience.map(r=>pick(r,['employer','title','location','start','end','description'])),
     education:data.education.map(r=>pick(r,['school','degree','major','start','graduation','gpa']))

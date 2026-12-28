@@ -12,7 +12,10 @@ const step=()=>{
   return allowed.length===1?allowed[0]:''
 };
 const screenName=step();
-if(!screenName||blocked())return 0;
+if(blocked())return 0;
+const disclosure=typeof disabilityIdentity==='function'&&disabilityIdentity(visible);
+if(disclosure)return disclosure.fill?.(profile.disabilityName,()=>samePage()&&!blocked())||0;
+if(!screenName)return 0;
 const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const map={
   personal:{legalnamesectionfirstname:'firstName',firstname:'firstName',legalnamesectionlastname:'lastName',lastname:'lastName',middlename:'middleName',
