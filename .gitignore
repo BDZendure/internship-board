@@ -36,3 +36,9 @@ internship-resume-*/
 login.json
 internship-fetch.rules
 /.codex/config.toml
+
+.browser-live.json
+.browser-requests.json
+.browser-tmp-*
+.browser-agent.json
+.browser-pipe-*

@@ -1,6 +1,8 @@
 #import <Cocoa/Cocoa.h>
 #import "PortalLogins.m"
 #import "Workday.m"
+#import "BrowserSession.m"
+#import "BrowserChannel.m"
 #import "Screening.m"
 #import "ResumeReader.m"
 #import "ResumePicker.m"
@@ -30,6 +32,7 @@ static void installMenus(void) {
     NSMenu *file = addMenu(@"File");
     addCommand(file, @"Add Role…", @selector(newRole:), @"n");
     addCommand(file, @"Edit Queue…", @selector(editQueue:), @"");
+    addCommand(file, @"Local Browser…", @selector(localBrowserPanel:), @"b");
     addCommand(file, @"Show Board in Finder", @selector(showBoard:), @"");
     [file addItem:NSMenuItem.separatorItem];
     addCommand(file, @"Close Window", @selector(performClose:), @"w");
@@ -55,14 +58,18 @@ static void installMenus(void) {
     addCommand(help, @"Keyboard Shortcuts", @selector(showHelp:), @"/");
 }
 
-@interface BoardApp : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply>
+@interface BoardApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply>
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) WKWebView *web;
 @property(nonatomic, copy) NSURL *board;
 @property(nonatomic,strong) NSMutableSet<WorkdayWindow *> *workdayWindows;
+@property(nonatomic,strong) NSMutableDictionary<NSString *,BrowserSession *> *sessions;
+@property(nonatomic,strong) BrowserChannel *channel;
+@property(nonatomic) int attention;
 @end
 
 @implementation BoardApp
+#include "BrowserController.inc"
 - (void)alert:(NSString *)title detail:(NSString *)detail {
     NSAlert *a = [NSAlert new];
     a.messageText = title;
@@ -97,7 +104,7 @@ static void installMenus(void) {
     [self.window setFrameAutosaveName:@"Board"];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
-    WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
+    WKUserScript *script = [[WKUserScript alloc] initWithSource:@"window.internshipsMac = true; window.internshipsTesla = true; window.internshipsUniversal = true;" injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [config.userContentController addUserScript:script];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"boardAppearance"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"queueMirror"];
@@ -106,6 +113,12 @@ static void installMenus(void) {
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumePicker"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"resumeText"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"screening"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"localBrowser"];
+    if(@available(macOS 14.0,*))config.preferences.inactiveSchedulingPolicy=WKInactiveSchedulingPolicyNone;
+    self.window.delegate=self;
+    self.channel=[BrowserChannel new];
+    self.channel.folder=self.board.URLByDeletingLastPathComponent;
+    self.sessions=[NSMutableDictionary dictionary];
     self.workdayWindows=[NSMutableSet set];
     self.web = [[WKWebView alloc] initWithFrame:frame configuration:config];
     self.web.navigationDelegate = self;
@@ -116,6 +129,9 @@ static void installMenus(void) {
     [self.window makeFirstResponder:self.web];
     [NSApp activateIgnoringOtherApps:YES];
     [self loadBoard];
+    [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){
+        if([self.web.URL isEqual:self.board]) [self.web evaluateJavaScript:@"window.browserPulse?.()" completionHandler:nil];
+    }];
 }
 // Only the bundled board may update this fixed, private queue snapshot.
 // Serialize with daily imports and progress writes. Never block the UI on a busy lock.
@@ -127,6 +143,9 @@ static void installMenus(void) {
         ![source.path isEqualToString:self.board.path] || ![message.body isKindOfClass:NSString.class]) {
         reply(nil, @"Invalid board");
         return;
+    }
+    if ([message.name isEqual:@"localBrowser"]) {
+        [self browserMessage:message.body reply:reply];return;
     }
     if ([message.name isEqual:@"boardAppearance"]) {
         if ([message.body isEqual:@"system"]) self.window.appearance = nil;
@@ -155,10 +174,11 @@ static void installMenus(void) {
     // The dashboard can launch a separate window, never trigger its account buttons.
     if ([message.name isEqual:@"workdayWindow"]) {
         NSURL *job=[NSURL URLWithString:message.body];
-        if (!PortalApplication(job)) { reply(nil,@"Expected a supported job URL");return; }
+        if (!PublicApplicationURL(job)) { reply(nil,@"Expected a public HTTPS job URL");return; }
+        if(!PortalApplication(job)){[self browseListing:job];reply(@YES,nil);return;}
         for (WorkdayWindow *portal in self.workdayWindows) {
             if ([portal.job isEqual:job]) {
-                [portal.window makeKeyAndOrderFront:nil];reply(@YES,nil);return;
+                [portal present];reply(@YES,nil);return;
             }
         }
         WorkdayWindow *portal=[WorkdayWindow new];
@@ -225,6 +245,7 @@ static void installMenus(void) {
 - (void)showSettings:(id)sender { [self performBoardAction:@"document.getElementById('settings').click()"]; }
 - (void)showHelp:(id)sender { [self performBoardAction:@"keyboardHelp()"]; }
 - (void)newRole:(id)sender { [self performBoardAction:@"document.getElementById('add').click()"]; }
+- (void)localBrowserPanel:(id)sender { [self performBoardAction:@"browserPanel()"]; }
 - (void)editQueue:(id)sender { [self performBoardAction:@"document.getElementById('queue').click()"]; }
 - (void)searchRoles:(id)sender { [self performBoardAction:@"document.getElementById('search').focus()"]; }
 - (void)showBoard:(id)sender { [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[self.board]]; }
@@ -232,7 +253,7 @@ static void installMenus(void) {
 - (void)zoomIn:(id)sender { self.web.pageZoom = MIN(1.8,self.web.pageZoom + 0.1); }
 - (void)zoomOut:(id)sender { self.web.pageZoom = MAX(0.7,self.web.pageZoom - 0.1); }
 
-// Only the local board can navigate inside this app. Employer sites open in the default browser.
+// Keep the privileged board local. Open external links in isolated web views.
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
  decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
     NSURL *url = action.request.URL;
@@ -242,8 +263,8 @@ static void installMenus(void) {
         decisionHandler(WKNavigationActionPolicyDownload);
     } else {
         decisionHandler(WKNavigationActionPolicyCancel);
-        if (action.navigationType == WKNavigationTypeLinkActivated && [url.scheme isEqualToString:@"https"] && url.host.length)
-            [NSWorkspace.sharedWorkspace openURL:url];
+        if (action.navigationType == WKNavigationTypeLinkActivated && PublicApplicationURL(url))
+            [self browseListing:url];
     }
 }
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
