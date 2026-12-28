@@ -63,7 +63,7 @@ PROGRESS = tool('update_queue_status', 'Mark a role preparing, ready for review 
                      step=dict(type='string', enum=list(STEPS)), blocker=dict(type='string', enum=list(BLOCKERS))))
 PROGRESS['inputSchema']['required'] = ['task_id','status']
 TOOLS = [
-    tool('list_queue', 'List queued postings, progress, and the matched city and résumé availability when shared.',
+    tool('list_queue', 'List queued postings, progress, matched city and availability of shared résumés and transcripts.',
          {}, True),
     DETAILS,
     tool('check_application_history', 'Check a queued role for possible matches in Applied and Queue. '
@@ -376,6 +376,7 @@ def application_details(task, snapshot, args, root):
                   required_terms_enabled=terms_default(desk),
                   synced_at=envelope.get('synced_at'), review_required=True,
                   resume_available=has_resume(envelope, task['task_id']),
+                  transcript_available=snapshot.get('transcript_available') is True,
                   answers_available=envelope.get('answers') is True)
     if not requested:
         return result
@@ -522,6 +523,8 @@ def invoke(name, args, root=ROOT):
         tasks, snapshot = read_snapshot(root, html)
         if name == 'list_queue':
             envelope = snapshot.get('details') or {}
+            for task in tasks.values():
+                task['transcript_available'] = snapshot.get('transcript_available') is True
             if envelope.get('linked_profiles') and 'personal' in envelope.get('sections', []):
                 data = shared_data(snapshot, root)
                 for task_id, task in tasks.items():

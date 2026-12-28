@@ -50,6 +50,32 @@ const wait=async f=>{
     const result=await w.libraryTransaction();
     assert.equal(result.regionalResume.pdf,pdf('south').pdf);
     assert.equal(result.resume.pdf,pdf('west').pdf);
+    const transcript=()=>w.document.getElementById('transcriptPDF');
+    assert(transcript(),'missing transcript attachment next to the résumés');
+    const pickTranscript=()=>transcript().querySelector('button.solid').click();
+    picker.postMessage=async()=>pdf('private-transcript');
+    pickTranscript();await wait(()=>transcript().textContent.includes('private-transcript.pdf'));
+    await w.documents();
+    assert(transcript().textContent.includes('private-transcript.pdf'));
+    assert.deepEqual(await w.libraryTransaction(),result);
+    assert(!w.boardSnapshot(await w.libraryTransaction()).includes('private-transcript'));
+    const old=await w.transcriptTransaction();
+    picker.postMessage=async()=>pdf('replacement');
+    pickTranscript();await wait(()=>transcript().textContent.includes('replacement.pdf'));
+    await assert.rejects(w.transcriptTransaction({...old,file:null}),/another tab/);
+    await w.libraryTransaction({...result,answers:[]});
+    assert.equal((await w.transcriptTransaction()).file.pdf,pdf('replacement').pdf);
+    const inputPDF=transcript().querySelector('input');
+    Object.defineProperty(inputPDF,'files',{value:[new w.File(['not-pdf'],'bad.pdf')]});
+    inputPDF.dispatchEvent(new w.Event('change'));
+    await wait(()=>transcript().parentElement.querySelector('[role=alert]').textContent.includes('PDF'));
+    assert.equal((await w.transcriptTransaction()).file.name,'replacement.pdf');
+    w.confirm=()=>true;
+    transcript().querySelector('[aria-label="Remove transcript"]').click();
+    await wait(()=>transcript().textContent.includes('Drop your transcript'));
+    assert.equal((await w.transcriptTransaction()).file,null);
+    assert.equal((await w.libraryTransaction()).regionalResume.pdf,pdf('south').pdf);
+    console.log('PASS transcript save, replace, isolation, stale update, invalid file and removal.');
     console.log('PASS stalled file recovery, picker cancellation, native retry, stale read isolation and paired PDF persistence.')
   }finally{w.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

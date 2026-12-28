@@ -43,7 +43,8 @@ let share={profile:false,employment:false,demographics:false},mirrorGeneration=0
 if(mirror&&localQueue)try{
   const saved=JSON.parse(localStorage.getItem(sharingKey));
   if(saved)share={profile:saved.profile===true,employment:saved.profile===true&&saved.employment===true,
-    demographics:saved.profile===true&&saved.demographics===true,answers:saved.answers===true,resume:saved.resume===true}
+    demographics:saved.profile===true&&saved.demographics===true,answers:saved.answers===true,resume:saved.resume===true,
+    transcript:saved.transcript===true}
 }catch{}
 const sharingEnabled=()=>share.profile||share.answers||share.resume;
 function publishSettings(next){
@@ -100,23 +101,30 @@ function syncMirror(payload){
   lastMirror=payload;
   const current=++mirrorGeneration,warning=$('warning');
   const status=text=>{if($('mcpSync'))$('mcpSync').textContent=text};
-  if(localQueue&&sharingEnabled())status('Updating shared details…');
+  const sharing=sharingEnabled()||share.transcript;
+  if(localQueue&&sharing)status('Updating shared details…');
   // Revoke stale data immediately, including while encryption is pending.
   let writing=true;
   mirror.postMessage(payload).then(async()=>{
     if(current!==mirrorGeneration||!window.document)return;
     const snapshot=payload&&JSON.parse(payload);
-    if(snapshot?.roles?.length&&sharingEnabled()){
+    if(snapshot?.roles?.length&&sharing){
       writing=false;
-      const details=await sharedDetails(snapshot);
+      // Only the native browser retrieves the PDF, directly from Documents at upload time.
+      const [details,transcript]=await Promise.all([
+        sharingEnabled()?sharedDetails(snapshot):null,
+        share.transcript?transcriptTransaction():null
+      ]);
       if(current!==mirrorGeneration||!window.document)return;
-      if(details){
+      if(details||transcript?.file?.pdf){
         writing=true;
-        await mirror.postMessage(JSON.stringify({...snapshot,details}));
+        if(details)snapshot.details=details;
+        if(transcript?.file?.pdf)snapshot.transcript_available=true;
+        await mirror.postMessage(JSON.stringify(snapshot));
         if(current!==mirrorGeneration||!window.document)return;
         status('Details synced for queued roles.')
       }else status('No saved details available for the selected options.')
-    }else if(sharingEnabled()&&localQueue)status('Waiting for a queued role.');
+    }else if(sharing&&localQueue)status('Waiting for a queued role.');
     else status('');
     if(mirrorWarning&&warning.textContent===mirrorWarning)warning.hidden=true;
     mirrorWarning=''
@@ -146,14 +154,16 @@ function mirrorSettings(base){
   const basic=choice(options,'shareProfile','Share autofill profile','Let connected assistants fetch saved contact details, experience and education for queued roles. Excludes passwords, files, notes and essays.',share.profile);
   const optional=item(options,'div','mcpOptional');
   const eligibility=choice(optional,'shareEmployment','Work authorization & sponsorship','Available only when explicitly requested.',share.employment);
-  const voluntary=choice(optional,'shareDemographics','Voluntary disclosures','Includes disability, gender, race and veteran answers when explicitly requested.',share.demographics);
+  const voluntary=choice(optional,'shareDemographics','Voluntary disclosures','Lets the assistant read saved demographic answers for queued roles. Set automatic use in Screening defaults.',share.demographics);
+  const answers=choice(options,'shareAnswers','Saved answers','Search your answer library for a queued application.',share.answers);
   const files=item(options,'div','mcpOptional');
-  const answers=choice(files,'shareAnswers','Saved answers','Search your answer library for a queued application.',share.answers);
   const resume=choice(files,'shareResume','Résumé PDF','Use the matching saved PDF for each queued application. Attach résumé can upload it directly on supported forms.',share.resume);
+  const transcript=choice(files,'shareTranscript','Transcript PDF','Let the Mac browser attach your saved transcript to queued applications. Assistants can see whether it’s available.',!!share.transcript);
   const sync=item(options,'div','muted');sync.id='mcpSync';sync.setAttribute('role','status');
   function paint(){
     input.checked=localQueue;options.hidden=!localQueue;optional.hidden=!share.profile;
-    basic.checked=share.profile;eligibility.checked=share.employment;voluntary.checked=share.demographics;answers.checked=!!share.answers;resume.checked=!!share.resume
+    basic.checked=share.profile;eligibility.checked=share.employment;voluntary.checked=share.demographics;
+    answers.checked=!!share.answers;resume.checked=!!share.resume;transcript.checked=!!share.transcript
   }
   paint();
   input.onchange=()=>{
@@ -168,8 +178,9 @@ function mirrorSettings(base){
     }
     paint();refresh()
   };
-  answers.onchange=resume.onchange=basic.onchange=eligibility.onchange=voluntary.onchange=()=>{
-    publishSettings({profile:basic.checked,answers:answers.checked,resume:resume.checked,employment:basic.checked&&eligibility.checked,demographics:basic.checked&&voluntary.checked});
+  answers.onchange=resume.onchange=transcript.onchange=basic.onchange=eligibility.onchange=voluntary.onchange=()=>{
+    publishSettings({profile:basic.checked,answers:answers.checked,resume:resume.checked,transcript:transcript.checked,
+      employment:basic.checked&&eligibility.checked,demographics:basic.checked&&voluntary.checked});
     paint()
   }
 }

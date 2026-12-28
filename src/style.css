@@ -595,3 +595,8 @@ dialog.profileDialog{width:min(735px,96vw);padding:0;overflow:hidden;max-height:
 .profileFile{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);margin-top:7px}
 .profileFile .icon{width:15px;height:15px;flex:none}
 .profileFile button{padding:0 3px;min-height:20px;font-size:12px;text-decoration:underline}
+
+.transcriptEntry{margin-top:20px;padding-top:14px;border-top:var(--border)}
+.transcriptEntry h3{margin:0;font-size:14px}
+.transcriptEntry .resumeBox{margin-bottom:0;flex-wrap:wrap}
+.transcriptEntry .prefError:empty{display:none}
