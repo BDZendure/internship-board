@@ -342,7 +342,36 @@ function choiceRow(el){
 }
 const comboBox=e=>e.closest('.select__control,[class*="-control"],.select__container,.select,.input-wrapper')||e.parentElement?.parentElement;
 const chosen=e=>comboBox(e)?.querySelector('[class*="single-value"],[class*="singleValue"],[class*="multi-value"],[class*="multiValue"]');
+const oracleCombo=e=>boundPosting&&location.hostname.endsWith('.oraclecloud.com')&&
+  location.pathname.startsWith('/hcmUI/CandidateExperience/')&&e.matches('input[role=combobox]')&&e.type==='text';
+function oracleList(e){
+  const ids=new Set([e.getAttribute('aria-controls'),e.getAttribute('aria-owns')].map(clean).filter(Boolean));
+  if(ids.size!==1)return;
+  const lists=[...document.querySelectorAll('[role=listbox][id]')].filter(l=>ids.has(l.id));
+  if(lists.length===1)return lists[0]
+}
+// Oracle can keep the previous validation error until the combobox blurs.
+// Recheck the exact attempted selection without re-clicking or sending its value.
+function confirmedChoice(e,attempt){
+  const expected=typeof attempt==='string'?attempt:attempt?.value;
+  if(!expected||e.value!==expected||e.getAttribute('aria-expanded')==='true'||
+     e.getAttribute('aria-invalid')==='true'||!e.validity.valid)return false;
+  const list=oracleList(e);
+  if(visible(list))return false;
+  // A session may span an update from the earlier string-only attempt record.
+  if(typeof attempt==='string')return state.queries.has(e)&&state.queries.get(e)!==expected&&
+    document.activeElement!==e&&!list?.querySelector('[aria-selected=true]');
+  const {list:menu,target,query,wasSelected}=attempt;
+  if(visible(menu)||(menu.isConnected&&menu!==list))return false;
+  if(e.value===query&&(wasSelected||target.getAttribute('aria-selected')!=='true'))return false;
+  return ![...(list||menu).querySelectorAll('[role=option][aria-selected=true]')].some(o=>text(o)!==e.value)
+}
 const selected=e=>{
+  if(oracleCombo(e)){
+    if(e.value||e.getAttribute('aria-expanded')!=='false')return '';
+    const items=oracleList(e)?.querySelectorAll('[role=option][aria-selected=true]');
+    return items?.length===1?text(items[0]):''
+  }
   const box=comboBox(e);
   return text(chosen(e))||text(box?.querySelector('.select__value-container--has-value'))
 }
@@ -394,13 +423,25 @@ function describe(e){
   const required=!!(upload?.getAttribute('aria-required')==='true'||
     e.required||e.getAttribute('aria-required')==='true'||label.includes('*')||
     (upload&&/r[eé]sum[eé]\s*(\/\s*cv\s*)?\*/i.test(text(upload))));
+  // Protect a value left by an unconfirmed choice without counting it toward review.
+  const attempt=combo&&state.unconfirmed?.get(e);
+  if(attempt&&confirmedChoice(e,attempt)){
+    state.unconfirmed.delete(e);
+    state.queries.delete(e)
+  }
+  const pending=combo&&state.unconfirmed?.has(e)===true;
   const filled=upload?!!e.files?.length||uploadPresent(upload):prompt?!!promptSelection(prompt):
-    combo?!!(selected(e)||(e.value&&state.queries.get(e)!==e.value)):!!e.value;
-  const invalid=e.getAttribute('aria-invalid')==='true'||(filled&&!combo&&e.validity?.valid===false);
-  const editable=!!(label&&label.length<=800&&!filled&&safeForm(e)&&!e.matches(':disabled,[aria-disabled=true],[list]')&&!e.multiple&&
+    combo?!pending&&!!(selected(e)||(e.value&&state.queries.get(e)!==e.value)):!!e.value;
+  const invalid=pending||e.getAttribute('aria-invalid')==='true'||(filled&&!combo&&e.validity?.valid===false);
+  const editable=!!(label&&label.length<=800&&!filled&&!pending&&safeForm(e)&&!e.matches(':disabled,[aria-disabled=true],[list]')&&!e.multiple&&
     !sensitive.test(words([label,e.name,e.id,e.autocomplete,described(e),groupLabel(groupOf(e))].join(' ')))&&
     (combo||(!e.readOnly&&['select','text','textarea','email','tel','url','number','month','date'].includes(type))));
   const field={id:handle(e,label,type),label:label.slice(0,800),type,required,filled,editable,invalid};
+  if(oracleCombo(e)&&pending){
+    field.selection={matched:(typeof attempt==='string'?attempt:attempt.value)===e.value,
+      expanded:e.getAttribute('aria-expanded')==='true',rejected:e.getAttribute('aria-invalid')==='true'||!e.validity.valid,
+      menuOpen:!!visible(oracleList(e)),linked:!!oracleList(e),hasChoice:!!oracleList(e)?.querySelector('[aria-selected=true]')}
+  }
   if(step==='My Experience'){
     const row=e.closest('[data-automation-id^="workExperience-"],[data-automation-id^="education-"]');
     const m=row?.dataset.automationId.match(/^(workExperience|education)-([1-9]\d*)$/);
@@ -795,17 +836,20 @@ let value=acknowledging?text(privacy.choice):command.value??'';
 if(typeof value!=='string'||value.length>10000||!acknowledging&&!['fill','options'].includes(command.action))return fail('invalid_action');
 if(command.action==='fill'&&!value.trim())return fail('empty_value');
 const same=()=>here()&&visible(el)&&safeForm(el)&&(row.targets?choiceRow(el).field:describe(el)).id===field.id;
-const setValue=v=>{
+const setValue=(v,commit=true)=>{
   const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v);
   el.dispatchEvent(new Event('input',{bubbles:true}));
-  if(same())el.dispatchEvent(new Event('change',{bubbles:true}))
+  if(commit&&same())el.dispatchEvent(new Event('change',{bubbles:true}))
 };
 const checkLater=(read,attempts=4)=>new Promise(resolve=>{
+  // Hidden WebKit timers can take a second per tick. Stay inside the native
+  // eight-second command timeout even for a menu that never appears.
+  const deadline=Date.now()+2500;
   function check(){
     if(!same())return resolve(fail('inspect_again'));
     const result=read();
-    if(result||!--attempts)return resolve(result||fail('not_confirmed'));
+    if(result||!--attempts||Date.now()>=deadline)return resolve(result||fail('not_confirmed'));
     setTimeout(check,120)
   }
   setTimeout(check,120)
@@ -884,11 +928,22 @@ if(el.matches(popupSelector)||prompt){
   })
 }
 if(field.type==='combobox'){
+  const oracle=!acknowledging&&oracleCombo(el);
+  const safeInput=()=>oracleCombo(el)&&!el.closest('button,a,[role=button],[aria-disabled=true],[onclick],[onmousedown],[onmouseup],[onpointerdown],[onkeydown]')&&
+    !el.matches(':disabled,[list],[oninput],[onchange]');
+  if(oracle&&!safeInput())return fail('manual_field');
   const options=()=>{
     const id=el.getAttribute('aria-controls')||el.getAttribute('aria-owns');
-    const list=id?document.getElementById(id):el.closest('.select__container,.select,.input-wrapper')?.querySelector('[role=listbox]');
+    const list=oracle?oracleList(el):id?document.getElementById(id):el.closest('.select__container,.select,.input-wrapper')?.querySelector('[role=listbox]');
     if(!visible(list)||!list.matches('[role=listbox]'))return [];
     const nodes=find('[role=option]',list);
+    if(oracle){
+      if(el.getAttribute('aria-expanded')==='false'||list.matches('[aria-multiselectable=true],[aria-busy=true]'))return [];
+      return nodes.filter(o=>validChoice(o)&&!blankOption.test(text(o))&&o.closest('[role=listbox]')===list&&
+        !o.closest('button,a,input,label,[role=button],[onclick],[onmousedown],[onmouseup],[onpointerdown]')&&
+        !o.querySelector('button,a,input,label,select,textarea,[role=button],[role=option]')&&
+        (!o.hasAttribute('aria-label')||clean(o.getAttribute('aria-label'))===text(o)))
+    }
     return acknowledging?nodes:nodes.filter(o=>validChoice(o)&&!o.closest('button,a,input,label,[role=button]'))
   };
   if(acknowledging&&priorPrivacy.menu){
@@ -902,11 +957,16 @@ if(field.type==='combobox'){
     el.scrollIntoView?.({block:'center',behavior:'instant'});
     el.focus({preventScroll:true});
     if(!same()||(acknowledging?privacyTarget()?.signature!==privacy.signature:!describe(el).editable))return fail('inspect_again');
-    if(el.getAttribute('aria-expanded')!=='true'&&!options().length){
+    const closed=()=>el.getAttribute('aria-expanded')!=='true'&&!options().length;
+    if(closed()){
       if(el.classList.contains('select__input')){
         // Greenhouse opens a focused dropdown on ArrowDown release.
         el.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowDown',code:'ArrowDown',keyCode:40,bubbles:true,cancelable:true}))
-      }else el.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}))
+      }else el.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}));
+      const canOpen=()=>oracle&&same()&&safeInput()&&describe(el).editable&&closed();
+      if(canOpen())el.click();
+      if(!value&&canOpen()&&document.activeElement===el)
+        el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,bubbles:true,cancelable:true}))
     }
     if(acknowledging){
       // Opening a menu and choosing an option are separate native calls.
@@ -922,24 +982,43 @@ if(field.type==='combobox'){
         return {status:'pending',reason:'privacy_options'}
       },18)
     }
-    if(value&&same()&&describe(el).editable){
+    if(value&&same()&&describe(el).editable&&(!oracle||safeInput()&&!el.readOnly)){
       state.queries.set(el,value);
-      setValue(value)
+      // Changing the Oracle field validates the raw search before selection.
+      setValue(value,!oracle)
     }
     return checkLater(()=>{
-      const labels=options().map(text).slice(0,120);
-      return labels.length?{status:'ok',options:labels}:null
+      const items=options(),labels=items.map(text).slice(0,120);
+      if(!labels.length)return null;
+      if(oracle){
+        if(items.length>120||new Set(labels).size!==labels.length)return fail('ambiguous_options');
+        globalThis.__internshipMenu={el,id:field.id,items,labels,list:oracleList(el),query:el.value,expires:Date.now()+30000}
+      }
+      return {status:'ok',options:labels}
     },18)
   }
-  const matches=options().filter(o=>text(o)===value);
+  const items=options(),matches=items.filter(o=>text(o)===value);
+  if(oracle&&(!priorMenu||priorMenu.el!==el||priorMenu.id!==field.id||priorMenu.expires<Date.now()||
+     priorMenu.list!==oracleList(el)||priorMenu.query!==el.value||items.length!==priorMenu.items.length||
+     items.some((item,i)=>item!==priorMenu.items[i]||text(item)!==priorMenu.labels[i])))return fail('choose_visible_option');
   if(!matches.length||matches.length>1&&el.id!=='candidate-location')return fail('choose_visible_option');
   // Only an option in this exact combobox may receive a selection event.
-  const target=matches[0];
+  const target=matches[0],wasSelected=target.getAttribute('aria-selected')==='true';
+  const current=()=>same()&&visible(target)&&options().includes(target)&&text(target)===value&&
+    (!oracle||safeInput()&&el.value===priorMenu.query)&&
+    (!acknowledging||privacyTarget()?.signature===privacy.signature&&privacyOption(options())===target);
   target.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}));
-  if(same()&&visible(target)&&options().includes(target)&&text(target)===value&&
-     (!acknowledging||privacyTarget()?.signature===privacy.signature&&privacyOption(options())===target))
-    target.dispatchEvent(new MouseEvent('click',{button:0,bubbles:true,cancelable:true}));
+  if(oracle&&current())target.dispatchEvent(new MouseEvent('mouseup',{button:0,bubbles:true,cancelable:true}));
+  if(current())target.dispatchEvent(new MouseEvent('click',{button:0,bubbles:true,cancelable:true}));
+  if(oracle)(state.unconfirmed??=new WeakMap()).set(el,{value,list:priorMenu.list,target,wasSelected,query:priorMenu.query});
   return checkLater(()=>{
+    if(oracle){
+      const attempt=state.unconfirmed.get(el);
+      if(attempt?!confirmedChoice(el,attempt):el.value!==value)return null;
+      state.queries.delete(el);
+      state.unconfirmed.delete(el);
+      return {status:'ok',filled:true}
+    }
     const result=selected(el);
     const accepted=result===value||(el.id==='country'&&/^United States(\s*\+1)?$/.test(value)&&
       (result.includes('+1')||text(comboBox(el)).includes('+1')));
