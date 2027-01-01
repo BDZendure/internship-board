@@ -176,7 +176,7 @@ def write_feed(board, rows, clock, warnings, links=None):
         return added
     return commit(board, update)
 
-def commit(board, update):
+def commit(board, update, *, skip_empty=False):
     fd=os.open(board.parent,os.O_RDONLY)
     try:
         fcntl.flock(fd,fcntl.LOCK_EX)
@@ -184,6 +184,8 @@ def commit(board, update):
         original=board.read_text()
         feed=read_board(original)
         added=update(feed)
+        if skip_empty and not added:
+            return feed, added
         payload=json.dumps(feed,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c').replace(chr(8212),r'\u2014')
         head,tail=original.split(START,1)
         updated=head+START+payload+'</script>'+tail.split('</script>',1)[1]
@@ -207,10 +209,31 @@ def main():
     parser.add_argument('--rerank',action='store_true',help='Include previously GPT-ranked listings in a new review.')
     parser.add_argument('indices',type=int,nargs='*')
     mode.add_argument('--update-links',action='store_true',help='Look up employer links for existing Jobright cards only.')
+    mode.add_argument('--link-candidates',action='store_true',help='List unresolved public roles for GPT after ranking.')
+    parser.add_argument('--company',help='Limit --link-candidates to one employer.')
+    mode.add_argument('--apply-links',action='store_true',help='Save GPT-verified employer links from JSON on stdin.')
     mode.add_argument('--preview',action='store_true',help='Read the feed without changing the board.')
     args=parser.parse_args()
     if args.rerank and not args.prepare_review:parser.error('--rerank needs --prepare-review')
     if args.indices and not args.review_details:parser.error('Indices need --review-details')
+    if args.company is not None and not args.link_candidates:parser.error('--company requires --link-candidates')
+    if args.link_candidates or args.apply_links:
+        import link_review
+        try:
+            excluded=prefs()['exclude']
+            if args.link_candidates:
+                feed=read_board(BOARD.read_text())
+                candidates=link_review.candidates(feed,excluded,args.company)
+                print(json.dumps(dict(untrusted_listing_data=True,candidates=candidates),ensure_ascii=False))
+            else:
+                proposals=link_review.parse(sys.stdin.read())
+                def update(feed):
+                    return link_review.apply(feed,excluded,proposals)
+                _,changed=commit(BOARD,update,skip_empty=True)
+                print(json.dumps(dict(updated=len(changed),rejected=len(proposals)-len(changed))))
+        except ValueError as exc:
+            raise SystemExit('Link review not applied. '+str(exc)) from exc
+        return
     if args.review_details or args.apply_review:
         import review
         try:

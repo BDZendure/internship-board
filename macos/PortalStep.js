@@ -1,8 +1,8 @@
 // One synchronous pass in WebKit's isolated world. The native controller owns
 // the clock, so taking over never leaves a timer or a click running on the page.
 const generic=typeof generalPortal!=='undefined'&&generalPortal;
-const approved=typeof approvedPage!=='undefined'&&approvedPage&&typeof expectedHref==='string';
-const bound=()=>window===window.top&&location.origin===expectedOrigin&&location.pathname===expectedPath&&
+const boundPosting=typeof expectedHref==='string'&&!workday&&!/\.myworkdayjobs\.com$/.test(location.hostname);
+const bound=()=>window===window.top&&location.protocol==='https:'&&location.origin===expectedOrigin&&location.pathname===expectedPath&&
   (typeof expectedHref!=='string'||location.href===expectedHref);
 if(!bound())return 'outside';
 const visible=e=>e&&e.getClientRects().length&&!e.closest('[hidden],[inert],[aria-hidden="true"]')&&
@@ -11,17 +11,7 @@ const find=s=>[...document.querySelectorAll(s)].filter(visible);
 const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9+#]/g,'');
 const text=(document.body?.innerText||'').trim();
 if(!text)return 'wait';
-// Greenhouse renders the privacy badge even when no challenge is active.
-// A compact iframe alone is insufficient to identify a passive badge.
-const challengeFrame=frame=>{
-  const height=frame.getBoundingClientRect().height;
-  return !(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&
-    height>0&&height<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src))
-};
-if(/security check|verify (?:that )?you(?: are|'re) (?:a )?human|enter (?:a |the )?(?:verification|security) code|verify your (?:identity|email)|confirm your email|are you a robot/i.test(text)||
-   find('input[autocomplete~="one-time-code"],iframe[title*="challenge" i]').length||
-   find('iframe[title*="captcha" i],iframe[src*="recaptcha" i],iframe[src*="hcaptcha" i]').some(challengeFrame))
-  return 'verification';
+if(verificationReason(visible))return 'verification';
 if(/you (?:have )?already applied|application (?:received|submitted)|thank you for applying/i.test(text))return 'history';
 if(/job (?:is )?no longer (?:available|open)|position has been filled|application error|access denied/i.test(text))return 'error';
 const accountOnly=typeof accountEntry!=='undefined'&&accountEntry;
@@ -42,9 +32,9 @@ if(workday&&(companyKey==='onemainfinancial'||oneMainJob)&&!oneMain)return 'outs
 const roleOK=clean(role).length>=5&&[document.title,...headings].some(h=>clean(h).includes(clean(role)));
 const companyOK=oneMain||companyKey.length>=3&&[document.title,location.hostname,location.pathname.split('/')[1],...headings]
   .some(s=>clean(s).includes(companyKey));
-const matches=approved||roleOK&&(companyOK||generic&&clean(location.hostname.split('.').at(-2))===companyKey);
+const matches=boundPosting||roleOK&&(companyOK||generic&&clean(location.hostname.split('.').at(-2))===companyKey);
 if(generic){
-  if(!matches)return 'outside';
+  if(!matches||typeof expectedHref!=='string')return 'outside';
   for(const form of document.forms){
     try{
       const action=new URL(Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'action').get.call(form),location.href);
@@ -154,6 +144,6 @@ if(missing||find('[aria-invalid=true],[role=alert]').length||
      const group=e.closest('section,fieldset,[role=group],div');
      const description=[e.getAttribute('aria-label'),e.labels?.[0]?.innerText,
        group?.querySelectorAll('input[type=file]').length===1?group.innerText:''].join(' ');
-     return !/auto[ -]?fill (?:your |the )?(?:application )?(?:from|with|using) (?:your )?(?:r[eé]sum[eé]|cv)/i.test(description)
+     return !/(?:auto[ -]?fill|import)\s+(?:(?:your|the)\s+)?(?:(?:application|profile)\s+)?(?:from|with|using)\s+(?:your\s+)?(?:r[eé]sum[eé]|cv)/i.test(description)
    }))return 'input';
 return buttons.some(e=>/^submit( application)?$/i.test(e.innerText.trim()))?'review':'input';

@@ -1,6 +1,6 @@
 // Workday's posting and application links use different locale and city punctuation.
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const step=fs.readFileSync('macos/PortalStep.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const step=require('./portal-source.cjs')('PortalStep');
 const url=new URL('https://example.wd5.myworkdayjobs.com/Careers/job/Troy-MI---USA/Software-Intern_J1234');
 const apply=url.href+'/apply';
 const manual=url.origin+'/en-US/Careers/job/Troy%2C-MI---USA/Software-Intern_J1234/apply/applyManually';
@@ -44,7 +44,7 @@ function inspectProfile({location,company,role,heading,expectedPath=location.pat
     {url:location.href,runScripts:'outside-only'});
   try{
     w.HTMLElement.prototype.getClientRects=()=>[{}];
-    const run=w.Function('expectedOrigin','expectedPath','company','role','command',fs.readFileSync('macos/PortalAgent.js','utf8'));
+    const run=w.Function('expectedOrigin','expectedPath','company','role','command',require('./portal-source.cjs')('PortalAgent'));
     const result=run(location.origin,expectedPath,company,role,{action:'inspect'});
     assert.equal(result.status,expected);
     if(expected==='ok')assert.equal(result.fields[0].label,'Name')
@@ -91,7 +91,7 @@ console.log('PASS Workday application entry, localized manual route, verificatio
   try{
     w.HTMLElement.prototype.getClientRects=()=>[{}];
     Object.defineProperty(w.HTMLElement.prototype,'innerText',{get(){return this.textContent}});
-    const run=w.Function('expectedOrigin','expectedPath','command',fs.readFileSync('macos/PortalAgent.js','utf8'));
+    const run=w.Function('expectedOrigin','expectedPath','command',require('./portal-source.cjs')('PortalAgent'));
     const inspect=()=>JSON.parse(JSON.stringify(run(w.location.origin,w.location.pathname,{action:'inspect'})));
     assert.equal(inspect().status,'signin');
     const form=w.document.querySelector('form');

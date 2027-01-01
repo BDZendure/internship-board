@@ -18,9 +18,13 @@ fi
 python3 icons.py
 cp "$base/Internships.icns" "$target/Contents/Resources/"
 cp Info.plist "$target/Contents/Info.plist"
-cp WorkdayLogin.js AttachResume.js "$target/Contents/Resources/"
-for entry in PortalStep.js PortalAgent.js WorkdayProfile.js; do
-  cat DisabilityIdentity.js "$entry" > "$target/Contents/Resources/$entry"
+cp Jobright.js "$target/Contents/Resources/"
+for entry in WorkdayLogin.js AttachResume.js; do
+  cat Verification.js "$entry" > "$target/Contents/Resources/$entry"
+done
+cat Verification.js DisabilityIdentity.js PortalAgent.js > "$target/Contents/Resources/PortalAgentV2.js"
+for entry in PortalStep.js WorkdayProfile.js; do
+  cat Verification.js DisabilityIdentity.js "$entry" > "$target/Contents/Resources/$entry"
 done
 plutil -replace BoardPath -string "$(cd ../outputs && pwd)/Internships.html" "$target/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "local.internships.Board-$1" "$target/Contents/Info.plist"

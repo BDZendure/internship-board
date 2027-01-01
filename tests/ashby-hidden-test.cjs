@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const js=fs.readFileSync('macos/PortalAgent.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const js=require('./portal-source.cjs')('PortalAgent');
 const path='/example/57d9ccc3-a611-4b92-b132-c62c85173598';
 function page(body,form=false){
   const url='https://jobs.ashbyhq.com'+path+(form?'/application':'');

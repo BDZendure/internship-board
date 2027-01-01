@@ -23,8 +23,7 @@ function getForm(){
   return form
 }
 const title=()=>single(document,'#authViewTitle')?.textContent.trim();
-const challenge=()=>/security check|verify (?:your (?:identity|email)|that you are human)|confirm your email|enter (?:a |the )?(?:security|verification) code|are you a robot/i.test(document.body?.innerText||'')||
-  [...document.querySelectorAll('input[autocomplete="one-time-code"],iframe[title*="challenge" i],iframe[title*="captcha" i],iframe[src*="captcha" i],[data-sitekey]')].some(visible);
+const challenge=()=>Boolean(verificationReason(visible));
 const checkboxes=()=>[...document.querySelectorAll('input[type=checkbox],[role=checkbox]')].filter(visible);
 // The toolbar may fill, but never send, after Copart's sole registration
 // checkbox was explicitly checked on the page. Never change a checkbox.

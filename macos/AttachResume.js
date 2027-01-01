@@ -8,14 +8,13 @@ if(!['resume','transcript'].includes(documentKind)||window!==window.top||locatio
    location.origin!==expectedOrigin||location.pathname!==expectedPath||typeof DataTransfer!=='function')return 'skip';
 const visible=el=>el&&el.isConnected&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden=true]')&&
   getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none';
-if([...document.querySelectorAll('input[type=password],input[autocomplete~="one-time-code"],iframe[title*="challenge" i]')].some(visible))return 'skip';
-if([...document.querySelectorAll('iframe[title*="captcha" i],iframe[src*="recaptcha" i],iframe[src*="hcaptcha" i]')].some(frame=>{
-  const h=frame.getBoundingClientRect().height;
-  return visible(frame)&&!(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&h>0&&h<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src))
-}))return 'skip';
+if(verificationReason(visible)||[...document.querySelectorAll('input[type=password]')].some(visible))return 'skip';
 const transcript=documentKind==='transcript';
 const isResume=/(?:^|[^a-z])(?:r[eé]sum[eé]|cv|curriculum vitae)(?:$|[^a-z])/i;
 const isTranscript=/(?:^|[^a-z])transcripts?(?:$|[^a-z])/i;
+// A profile import may mention a résumé in the input's accessible name
+// (Oracle), a group label, or the text next to the file picker.
+const parser=/(?:auto[ -]?fill|import)\s+(?:(?:your|the)\s+)?(?:(?:application|profile)\s+)?(?:from|with|using)\s+(?:your\s+)?(?:r[eé]sum[eé]|cv)/i;
 const other=/cover[ _-]?letter|writing[ _-]?sample|portfolio|photo|other document|supporting document|recommendation|reference letter/i;
 const target=transcript?isTranscript:isResume;
 const conflict=transcript?isResume:isTranscript;
@@ -34,19 +33,20 @@ function destination(input){
     }
     catch{return null}
   }
-  // A separate résumé parser is not the employer's attachment field.
-  const parser=/auto[ -]?fill (?:your |the )?(?:application )?(?:from|with|using) (?:your )?(?:r[eé]sum[eé]|cv)/i;
   const section=input.closest('section,fieldset,[role=group],div');
   if(section&&section.querySelectorAll('input[type=file]').length===1&&parser.test(section.textContent))return null;
   if(input.matches(':disabled,[aria-disabled=true]')||input.files?.length||
      input.parentElement?.closest('[hidden],[inert],[aria-hidden=true]'))return null;
   if(input.accept&&!input.accept.split(',').some(v=>['application/pdf','.pdf','*/*','application/*'].includes(v.trim().toLowerCase())))return null;
-  const direct=[input.id,input.name,aria(input),...Array.from(input.labels||[],el=>el.textContent)].join(' ');
+  const labels=[aria(input),...Array.from(input.labels||[],el=>el.textContent)];
+  // Don't infer a document type from an ID or nearby text for Oracle's generic slot.
+  if(labels.some(s=>/^upload\s+attachment\s*\*?$/i.test(s.trim())))return null;
+  const direct=[input.id,input.name,...labels].join(' ');
   if(other.test(direct)||conflict.test(direct))return null;
   // On Greenhouse, all question inputs say "Attach". The enclosing upload
   // group owns the actual question, including for visually hidden inputs.
   const group=input.closest('.file-upload,[role=group][aria-labelledby]');
-  const qualify=label=>target.test(label)&&!conflict.test(label)&&!other.test(label)&&!negative.test(label);
+  const qualify=label=>target.test(label)&&!parser.test(label)&&!conflict.test(label)&&!other.test(label)&&!negative.test(label);
   if(group&&group.querySelectorAll('input[type=file]').length===1){
     if(!visible(group)||occupied(group))return null;
     const prompt=aria(group).trim()||heading(group)||(transcript?'':group.textContent.trim());

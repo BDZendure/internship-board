@@ -4,7 +4,7 @@ const {execFileSync}=require('node:child_process');
 const folder=fs.mkdtempSync(path.join(__dirname,'live-'));
 const read=p=>fs.readFileSync(p,'utf8');
 const portal='https://job-boards.greenhouse.io/example/jobs/123';
-const runStep=read('macos/PortalStep.js');
+const runStep=require('./portal-source.cjs')('PortalStep');
 const profile={personal:{firstName:'Jane',lastName:'Doe',email:'test@example.org'}};
 function page(body,workday=false){
   const url=workday?'https://example.wd5.myworkdayjobs.com/jobs/job/123':portal;
@@ -13,7 +13,7 @@ function page(body,workday=false){
   w.HTMLElement.prototype.getClientRects=()=>[1];
   const args={expectedOrigin:w.location.origin,expectedPath:w.location.pathname,company:'Example',role:'Software Intern',workday,
     profile,verified:true,manualClicked:false,applyClicked:false,settled:false};
-  const step=w.Function(...Object.keys(args),'function fillWorkday(){\n'+read('macos/WorkdayProfile.js')+'\n}\n'+runStep);
+  const step=w.Function(...Object.keys(args),'function fillWorkday(){\n'+require('./portal-source.cjs')('WorkdayProfile')+'\n}\n'+runStep);
   return {w,step:options=>step(...Object.values({...args,...options}))}
 }
 for(const [html,phase] of [['Security check','verification'],['Verify your email','verification'],['You have already applied','history'],
@@ -74,7 +74,7 @@ const call=(name,args={},fail=false)=>{
   return fail?null:JSON.parse(result.content[0].text)
 };
 (async()=>{try{
-  for(const f of ['queue_mcp.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(__dirname,'preview',f),path.join(folder,f));
+  for(const f of ['queue_mcp.py','public_url.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(__dirname,'preview',f),path.join(folder,f));
   w=new JSDOM(read(path.join(folder,'Internships.html')),{url:'https://board.example/',runScripts:'dangerously',beforeParse(win){
     win.internshipsMac=true;win.structuredClone=structuredClone;win.TextEncoder=TextEncoder;win.indexedDB=indexedDB;
     Object.defineProperty(win.document,'hidden',{writable:true,value:false});
@@ -148,7 +148,7 @@ const call=(name,args={},fail=false)=>{
   assert.equal(requests.length,1);
   w.browserPanel();await w.browserPulse();await w.browserPulse();
   assert.equal(sent.length,1);assert.equal(sent[0].url,portal);
-  const preview=()=>w.document.querySelector('.browserGrid button.browserPreview');
+  const preview=()=>w.document.querySelector(`.browserGrid [data-task="${task_id}"] button.browserPreview`);
   const company=()=>w.document.querySelector('.browserGrid button.browserCompany');
   const menu=()=>w.document.querySelector('#content [role="menu"]:not([hidden])');
   function operations(){
@@ -191,11 +191,18 @@ const call=(name,args={},fail=false)=>{
   assert(!read(queue).includes('/9j/')&&![...storage.values()].some(data=>data.includes('/9j/')));
   publish();assert.equal(status().phase,'running');control('prepare',true);
   assert.deepEqual(call('get_batch').ready,[]);
-  const parked='e'.repeat(32),first=preview();
+  const other='e'.repeat(32),first=preview();
+  // A restored window from a previous queue should close on the first poll.
+  mock[other]='stale';await w.browserPulse();
+  assert.deepEqual(sent.at(-1),{action:'end',task:other});
+  assert(!mock[other]);
+  assert.equal(preview(),first,'Removing an unrelated window should not reset an existing preview');
+  w.move('demo-1',4);
+  const parked=JSON.parse(read(queue)).roles.find(r=>r.company==='Example 1').task_id;
   mock[parked]='stale';await w.browserPulse();
   assert.equal(w.document.querySelectorAll('.browserGrid .browserRow').length,2);
   assert.equal(preview(),first,'An unrelated window should not reset an existing preview');
-  delete mock[parked];await w.browserPulse();
+  delete mock[parked];w.move('demo-1',0);await w.browserPulse();
   assert.equal(w.document.querySelectorAll('.browserGrid .browserRow').length,1);
   let finish;
   nextPreview=()=>new Promise(resolve=>{finish=resolve});
@@ -229,7 +236,7 @@ const call=(name,args={},fail=false)=>{
   await new Promise(resolve=>setTimeout(resolve,0));
   assert.equal(mock[task_id],'manual');
   assert.deepEqual(sent.at(-1),{task:task_id,action:'show'});
-  requests.push({action:'prepare',task:task_id});await w.browserPulse();assert.equal(sent.length,2);
+  requests.push({action:'prepare',task:task_id});await w.browserPulse();assert.equal(sent.length,3);
   w.browserPanel();
   await chooseOperation('Park');
   assert.deepEqual(sent.at(-1),{task:task_id,action:'park'});

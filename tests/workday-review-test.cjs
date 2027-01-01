@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync('macos/PortalAgent.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('PortalAgent');
 const url='https://myhrhome.wd1.myworkdayjobs.com/en-US/OneMainCareers/job/Baltimore%2C-MD/Technology-Intern_R0001-10001/apply/applyManually';
 async function scenario(issue){
   const {window:w}=new JSDOM(`
@@ -34,7 +34,7 @@ async function scenario(issue){
     if(issue==='disabled')d.querySelector('button').disabled=true;
     const args={expectedOrigin:w.location.origin,expectedPath:w.location.pathname,expectedHref:w.location.href,
       company:issue==='employer'?'Other Company':'OneMain Financial',role:'Technology Intern',
-      generalPortal:false,approvedPage:false,privacyEnabled:true};
+      generalPortal:false,privacyEnabled:true};
     const run=w.Function(...Object.keys(args),'command',script);
     const invoke=cmd=>run(...Object.values(args),cmd);
     const events=[];

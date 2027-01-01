@@ -73,6 +73,13 @@ int main(void){
         NSCAssert(result.count==2&&[result[@"captured"] doubleValue]>0&&!session.previewPending,@"only image and timestamp returned");
         NSCAssert([session.phase isEqual:@"agent"]&&[session.agentID isEqual:@"fixture"]&&session.agentReply&&!session.epoch,@"agent keeps control");
 
+        result=nil;
+        [session captureWithMasks:@[@[@0,@0,@0.5,@0.5]] reply:receive];
+        [portal finish:image];
+        bytes=[[NSData alloc] initWithBase64EncodedString:result[@"jpeg"] options:0];
+        decoded=[NSBitmapImageRep imageRepWithData:bytes];
+        NSCAssert(decoded&&[decoded colorAtX:10 y:10].brightnessComponent<0.3&&
+                  [decoded colorAtX:60 y:40].brightnessComponent>0.9,@"redact top-left only on the MCP image");
         portal.URL=other;rejected(session);portal.URL=session.job;
         portal.loading=YES;rejected(session);portal.loading=NO;
         portal.hasOnlySecureContent=NO;rejected(session);portal.hasOnlySecureContent=YES;

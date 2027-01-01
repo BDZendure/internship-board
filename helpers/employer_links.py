@@ -26,14 +26,15 @@ BOARDS = {
 
 
 def posting_url(url):
-    """Only accept HTTPS job paths on known portals, without redirect or tracking parameters."""
+    """Canonicalize unreviewed index results from known portals."""
     if not isinstance(url, str) or not re.fullmatch(r'https://[a-z0-9.-]+/[A-Za-z0-9._~/%+()-]+(?:\?[^\s#]*)?', url):
         return ''
     host, path, query = urlsplit(url)[1:4]
     if '..' in path or re.search(r'%(?:2e|2f|5c|25)', path, re.I):
         return ''
-    if host in ('boards.greenhouse.io', 'job-boards.greenhouse.io') and re.fullmatch(r'/[\w.-]+/jobs/\d+/?', path):
-        return 'https://job-boards.greenhouse.io'+path.rstrip('/')
+    if host in ('boards.greenhouse.io', 'job-boards.greenhouse.io', 'job-boards.eu.greenhouse.io') and re.fullmatch(r'/[\w.-]+/jobs/\d+/?', path):
+        canonical = 'job-boards.greenhouse.io' if host == 'boards.greenhouse.io' else host
+        return 'https://'+canonical+path.rstrip('/')
     if host in ('jobs.ashbyhq.com', 'jobs.lever.co') and re.fullmatch(r'/[\w.-]+/[a-f0-9-]{36}(/apply|/application)?/?', path):
         return 'https://'+host+'/'+('/'.join(path.split('/')[1:3]))
     if re.fullmatch(r'[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com|wd\d+\.myworkdaysite\.com', host) and re.fullmatch(r'/.+/job/.+/[^/]+_[\w-]*\d[\w-]*', path):
@@ -53,6 +54,8 @@ def posting_url(url):
         'www.metacareers.com': r'/jobs/\d+',
         'twosigma.avature.net': r'/careers/JobDetail/\d+', 'synopsys.avature.net': r'/careers/JobDetail/\d+',
         'stmicroelectronics.eightfold.ai': r'/careers/job/\d+',
+        'lockheedmartin.eightfold.ai': r'/careers/job/\d+',
+        'cohnreznick.tal.net': r'/vx/lang-en-GB/mobile-0/appcentre-1/brand-4/candidate/so/pm/1/pl/2/opp/\d+-[\w-]+/en-GB',
         'icbpjb.fa.ocs.oraclecloud.com': r'/hcmUI/CandidateExperience/en/sites/LazardProfessionalCareers/job/\d+',
     }
     if host in paths and re.fullmatch(paths[host], path):
@@ -208,19 +211,30 @@ def resolve(jobs):
 
 
 def apply(jobs, links):
+    """The automatic index lookup has no GPT review. Only use known posting formats."""
+    return save_links(jobs, {source: posting_url(url) for source, url in links.items()})
+
+
+def destination_key(url):
+    """Collapse known URL variants only for duplicate detection. Keep unknown sites intact."""
+    return posting_url(url) or url
+
+
+def save_links(jobs, links):
+    """Store resolved destinations without rewriting employer paths or required query IDs."""
     if not links:
         return []
-    used = {posting_url(j['url']) or j['url'] for j in jobs if j.get('url')}
+    used = {destination_key(j['url']) for j in jobs if j.get('url')}
     changed = []
     for job in jobs:
         ident = source_id(job)
         if not ident:
             continue
-        url = posting_url(links.get(ident))
-        if not url or url in used:
+        url = links.get(ident)
+        if not url or destination_key(url) in used:
             continue
         job.update(sourceId=ident, source=job['url'], label='Jobright', url=url)
         del job['via']
-        used.add(url)
+        used.add(destination_key(url))
         changed.append(job)
     return changed

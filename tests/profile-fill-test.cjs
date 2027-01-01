@@ -1,5 +1,5 @@
-const {JSDOM}=require('jsdom'), fs=require('node:fs'),assert=require('node:assert/strict');
-const script=fs.readFileSync([__dirname+'/mac/WorkdayProfile.js',__dirname+'/../macos/WorkdayProfile.js',__dirname+'/../../macos/WorkdayProfile.js'].find(fs.existsSync),'utf8');
+const {JSDOM}=require('jsdom'),assert=require('node:assert/strict');
+const script=require('./portal-source.cjs')('WorkdayProfile');
 const url='https://example.wd5.myworkdayjobs.com/en-US/Jobs/job/City/Role_123/apply/applyManually';
 const profile={personal:{firstName:'Sam',lastName:'Keep',phone:'(555) 555-5555',state:'NY',city:'Albany',postalCode:'12201'},experience:[{employer:'Employer A',title:'Engineer',start:'2025-03',end:'2026-06',description:'Testing'},{employer:'Employer B',title:'Peer mentor'}],education:[{school:'College',graduation:'2028-05',gpa:'3.5'}]};
 function fixture(content,check){

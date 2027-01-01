@@ -2,9 +2,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const url='https://example.wd5.myworkdayjobs.com/JobSite/job/Location/Engineering-Intern_1/apply/applyManually';
-const scripts=process.env.IDENTITY_BUNDLE||'macos/';
-const shared=!process.env.IDENTITY_BUNDLE&&fs.existsSync('macos/DisabilityIdentity.js')?fs.readFileSync('macos/DisabilityIdentity.js','utf8'):'';
-const source=file=>shared+'\n'+fs.readFileSync(scripts+file+'.js','utf8');
+const source=file=>process.env.IDENTITY_BUNDLE?
+  fs.readFileSync(process.env.IDENTITY_BUNDLE+file+'.js','utf8'):require('./portal-source.cjs')(file);
 const heading='<h3>Voluntary Self-Identification of Disability</h3><p>Form CC-305</p>';
 const name='<label>Name *<input id="person" required></label>';
 const date='<label>Today’s Date<input id="today" type="date"></label>';

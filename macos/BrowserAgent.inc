@@ -4,6 +4,8 @@
     void (^reply)(NSDictionary *)=self.agentReply;
     if(!reply)return;
     self.agentReply=nil;self.authNavigating=NO;
+    if(![result[@"advanced"] boolValue]&&![result[@"reason"] isEqual:@"inspect_after_navigation"])
+        self.redirectUntil=0;
     if(phase)[self pause:phase];
     reply(result);
 }
@@ -17,9 +19,11 @@
     if(self.authNavigating&&![target isEqual:self.web.URL]&&PublicApplicationURL(self.web.URL)){
         [self finishAgent:@{@"status":@"pending",@"reason":@"inspect_after_navigation"} pause:nil];return NO;
     }
-    if(![self.profileSource.URL isEqual:self.boardURL]||self.busy||![target isEqual:self.web.URL]||
-       !self.web.hasOnlySecureContent||![self matchesJob:target]){
-        [self finishAgent:@{@"status":@"outside"} pause:@"outside"];
+    NSString *issue=![self.profileSource.URL isEqual:self.boardURL]?@"board_changed":
+        self.busy||![target isEqual:self.web.URL]?@"navigation_changed":
+        !self.web.hasOnlySecureContent?@"insecure_content":[self routeIssue:target];
+    if(issue){
+        [self finishAgent:@{@"status":@"outside",@"reason":issue} pause:@"outside"];
         return NO;
     }
     return YES;
@@ -37,23 +41,47 @@
                 return;
             }
             NSString *status=value[@"status"];
-            if([status isEqual:@"outside"]&&[value[@"reason"] isEqual:@"check_role"])
-                self.roleCheckURL=target;
             if([status isEqual:@"signin"]&&SameWorkdayJob(self.job,target)){
                 [self finishAgent:@{@"status":@"signin",@"reason":self.signInAttempted?@"check_account":@"sign_in"} pause:nil];return;
             }
             if([@[@"signin",@"verification",@"outside",@"history"] containsObject:status]){
-                [self finishAgent:@{@"status":status} pause:status];
+                NSString *reason=value[@"reason"];
+                NSArray *known=@[@"wrong_page",@"check_role",@"verification_required",@"verification_code",
+                                 @"verification_frame",@"verification_prompt",@"check_history",@"sign_in"];
+                if(reason&&[known containsObject:reason])[self finishAgent:@{@"status":status,@"reason":reason} pause:status];
+                else [self finishAgent:@{@"status":status} pause:status];
                 return;
             }
             done(value);
         }];
 }
 
+// Guard the exact hidden document on both sides of an asynchronous
+// snapshot. A takeover, changed form or navigation discards the pixels.
+- (void)agentSnapshot:(NSString *)script arguments:(NSDictionary *)args epoch:(NSUInteger)epoch target:(NSURL *)target {
+    [self runAgentScript:script arguments:args epoch:epoch target:target completion:^(NSDictionary *before){
+        if(![before[@"capture"] isEqual:@YES]||![before[@"masks"] isKindOfClass:NSArray.class]){
+            [self finishAgent:@{@"status":@"input",@"reason":@"private_screen"} pause:nil];return;
+        }
+        [self captureWithMasks:before[@"masks"] reply:^(NSDictionary *image){
+            if(![self agentCurrent:epoch target:target])return;
+            if(![image[@"jpeg"] length]){
+                [self finishAgent:@{@"status":@"input",@"reason":@"snapshot_unavailable"} pause:nil];return;
+            }
+            [self runAgentScript:script arguments:args epoch:epoch target:target completion:^(NSDictionary *after){
+                if(![before isEqual:after]){
+                    [self finishAgent:@{@"status":@"input",@"reason":@"viewport_changed"} pause:nil];return;
+                }
+                [self finishAgent:@{@"status":@"ok",@"jpeg":image[@"jpeg"],@"captured":image[@"captured"]} pause:nil];
+            }];
+        }];
+    }];
+}
+
 - (void)agentAttach:(NSString *)inspect arguments:(NSDictionary *)args epoch:(NSUInteger)epoch target:(NSURL *)target {
     NSString *attach=[self portalScript:@"AttachResume"];
     if(!attach.length){[self finishAgent:@{@"status":@"error",@"reason":@"attachment_unavailable"} pause:@"error"];return;}
-    // Validate role, document, and unique empty file input both before
+    // Validate the document and unique empty file input both before
     // requesting the PDF from the board and immediately before attaching.
     NSString *script=[NSString stringWithFormat:
         @"const page=(()=>{\n%@\n})();\n"
@@ -85,6 +113,9 @@
 }
 
 - (NSString *)portalScript:(NSString *)name {
+    // A running older Mac app still loads its original script on every
+    // command. Use a separate resource for the new navigation protocol.
+    if([name isEqual:@"PortalAgent"])name=@"PortalAgentV2";
     NSURL *file=[NSBundle.mainBundle URLForResource:name withExtension:@"js"];
     return file?[NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:nil]:nil;
 }
@@ -102,7 +133,7 @@
     if(claim){
         [self pause:@"agent"];
         self.agentBinding=nil;
-    }else if(![@[@"inspect",@"options",@"fill",@"advance",@"interact",@"acknowledge_privacy",@"accept_terms",@"fill_disability_identity",@"attach",@"attach_transcript",@"handoff",@"sign_in",@"create_account"] containsObject:action]){
+    }else if(![@[@"inspect",@"snapshot",@"options",@"fill",@"advance",@"interact",@"acknowledge_privacy",@"accept_terms",@"fill_disability_identity",@"attach",@"attach_transcript",@"handoff",@"sign_in",@"create_account"] containsObject:action]){
         done(@{@"status":@"error",@"reason":@"unsupported_command"});return;
     }
     NSUInteger epoch=++self.epoch;
@@ -119,6 +150,15 @@
         done(@{@"status":@"ok",@"phase":next});return;
     }
     if(self.busy||!self.web.URL||self.web.loading){done(@{@"status":@"loading"});return;}
+    if([action isEqual:@"inspect"]){
+        if([self followListing]){done(@{@"status":@"loading"});return;}
+        // Some redirects briefly commit a tracking or intermediate page.
+        // Wait for a fresh inspect without reading that page or replaying Apply.
+        if(self.redirectUntil>NSProcessInfo.processInfo.systemUptime&&[self.profileSource.URL isEqual:self.boardURL]&&
+           self.web.hasOnlySecureContent&&PublicApplicationURL(self.web.URL)&&![self matchesJob:self.web.URL]){
+            done(@{@"status":@"loading",@"reason":@"redirect_pending"});return;
+        }
+    }
     NSString *script=[self portalScript:@"PortalAgent"];
     if(!script.length){[self pause:@"error"];done(@{@"status":@"error",@"reason":@"adapter_unavailable"});return;}
     self.agentReply=done;
@@ -132,7 +172,10 @@
     }
     // An approved navigation may commit before WebKit returns from the
     // isolated script. Retain ownership, but check the new URL before reads.
-    if([action isEqual:@"advance"])self.authNavigating=YES;
+    if([action isEqual:@"advance"]){
+        self.authNavigating=YES;
+        self.redirectUntil=NSProcessInfo.processInfo.systemUptime+6;
+    }
     BOOL transcript=[action isEqual:@"attach_transcript"];
     BOOL attach=transcript||[action isEqual:@"attach"];
     // The content world only needs an opaque per-claim tag. Keep the MCP
@@ -143,11 +186,11 @@
                          @"expectedHref":target.absoluteString,@"privacyEnabled":@(privacyEnabled),
                          @"termsEnabled":@(termsEnabled),@"termsSession":termsEnabled?self.agentBinding:@"",
                          @"identitySession":self.agentBinding,
-                         @"approvedPage":@([self.approvedURL isEqual:target]),
-                         @"generalPortal":@(!PortalApplication(self.job)||![self allowed:target]),
+                         @"generalPortal":@([self generalPortal]),
                          @"company":self.company,@"role":self.role,
                          @"kind":transcript?@"transcript":@"resume",
                          @"command":(attach||handoff)?@{@"action":@"inspect"}:command};
+    if([action isEqual:@"snapshot"]){[self agentSnapshot:script arguments:args epoch:epoch target:target];return;}
     if(attach){[self agentAttach:script arguments:args epoch:epoch target:target];return;}
     [self runAgentScript:script arguments:args epoch:epoch target:target completion:^(NSDictionary *result){
         if(!handoff){[self finishAgent:result pause:nil];return;}

@@ -25,17 +25,8 @@ const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
 const text=e=>clean(e?.innerText??e?.textContent);
 const norm=s=>clean(s).toLowerCase().replace(/[^a-z0-9+#]/g,'');
 const body=text(document.body);
-// Greenhouse renders the privacy badge even when no challenge is active.
-// A compact iframe alone is insufficient to identify a passive badge.
-const challengeFrame=frame=>{
-  const height=frame.getBoundingClientRect().height;
-  return !(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&
-    height>0&&height<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src))
-};
-if(/security check|verify (?:that )?you(?: are|'re) (?:a )?human|enter (?:a |the )?(?:verification|security) code|verify your (?:identity|email)|confirm your email|are you a robot/i.test(body)||
-   find('input[autocomplete~="one-time-code"],iframe[title*="challenge" i]').length||
-   find('iframe[title*="captcha" i],iframe[src*="recaptcha" i],iframe[src*="hcaptcha" i]').some(challengeFrame))
-  return fail('verification_required','verification');
+const verification=verificationReason(visible);
+if(verification)return fail(verification,'verification');
 if(find('input[type=password],input[autocomplete=current-password],form[data-automation-id="signInFormo"],#authViewTitle').length){
   // A click on a custom Workday button gives no proof the portal got
   // the request. Report only a fixed outcome, never authentication text.
@@ -66,8 +57,10 @@ const dialogs=find('[role=dialog],[role=alertdialog],dialog[open]');
 const headings=[document.title,...find('h1,h2,h3,[role=heading]').map(text)];
 const key=norm(company).replace(/(inc|llc|corp|technologies)$/,'');
 const generic=typeof generalPortal!=='undefined'&&generalPortal===true;
-// Only the native window can approve a different title on this exact step.
-const approved=typeof approvedPage!=='undefined'&&approvedPage===true&&typeof expectedHref==='string';
+// Native commands bind the exact live URL. Vendor forms often omit the
+// posting title. Workday account and employer checks stay independent.
+const boundPosting=typeof expectedHref==='string'&&!/\.myworkdayjobs\.com$/.test(location.hostname);
+if(generic&&typeof expectedHref!=='string')return fail('wrong_page','outside');
 // Keep the verified Workday employer match in sync with PortalStep.
 const oneMainJob=!generic&&location.origin==='https://myhrhome.wd1.myworkdayjobs.com'&&
   location.pathname.match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?OneMainCareers\/job\/(?:[^/]+\/)?([^/]+)_R\d+-\d+(?:\/apply(?:\/applyManually|\/autofillWithResume)?|\/application)?\/?$/);
@@ -75,7 +68,7 @@ const oneMain=oneMainJob&&/^OneMain Financial$/i.test(company)&&norm(oneMainJob[
 if(!generic&&(key==='onemainfinancial'||oneMainJob)&&!oneMain)return fail('check_role','outside');
 const employer=generic?norm(location.hostname.split('.').at(-2))===key||headings.some(h=>norm(h).includes(key)):
   oneMain||[location.hostname.split('.')[0],location.pathname.split('/')[1],...headings].some(h=>norm(h).includes(key));
-if(!approved&&(key.length<2||norm(role).length<5||!headings.some(h=>norm(h).includes(norm(role)))||!employer))
+if(!boundPosting&&(key.length<2||norm(role).length<5||!headings.some(h=>norm(h).includes(norm(role)))||!employer))
   return fail('check_role','outside');
 // A control named "action" can shadow form.action.
 const formAction=e=>e.form&&Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'action').get.call(e.form);
@@ -93,7 +86,9 @@ if([...document.querySelectorAll('input[type=file]')].some(e=>!safeForm(e)))retu
 // makes its handle invalid, even if the new field has the same HTML id.
 const state=globalThis.__internshipFields??={handles:new WeakMap(),queries:new WeakMap()};
 function handle(el,label,type,choices){
-  const signature=JSON.stringify([location.href,el.id,el.name,label,type,el.form?.id,formAction(el),choices]);
+  // A same-URL page transition must invalidate old handles, even when the
+  // portal recycles its controls. A fresh inspection can use the new heading.
+  const signature=JSON.stringify([location.href,headings,el.id,el.name,label,type,el.form?.id,formAction(el),choices]);
   let record=state.handles.get(el);
   if(record?.signature!==signature){
     const id='f0-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -154,8 +149,8 @@ const workdayPage=!generic&&/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(locat
 const stageNames=['My Information','My Experience','Application Questions','Voluntary Disclosures','Self Identify','Review','Take Assessment'];
 const stages=workdayPage?find('h1,h2,h3,[role=heading]').map(text).filter(t=>stageNames.includes(t)):[];
 const step=stages.length===1?stages[0]:'';
-const safeButton=el=>visible(el)&&safeForm(el)&&
-  (el.matches('button[type=button]')||el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form'))&&
+const safeButton=(el,entry=false)=>visible(el)&&safeForm(el)&&
+  (entry===true&&el.tagName==='BUTTON'&&el.type==='submit'||el.matches('button[type=button]')||el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form'))&&
   !el.matches(':disabled,[formaction],[formmethod],[formtarget],[formnovalidate],[popovertarget]')&&
   !el.closest('a,label,[aria-disabled=true],[onclick],[onmousedown],[onpointerdown]')&&
   !el.parentElement?.closest('button,[role=button]')&&!el.querySelector('button,a,input,[role=button]')&&
@@ -191,8 +186,76 @@ function selectedWorkMonth(){
     [date.month.slice(0,3),date.month.split(' ')[0],date.month,''].includes(text(b)));
   if(matches.length===1)return {...date,kind:'confirm_work_month',el:matches[0]}
 }
-// Only offer fixed, non-submitting controls after checking the employer and
-// job. No arbitrary selectors, button labels, navigation or page text.
+// A one-page application can show the final Submit beside local row controls.
+// Match both the explicit action and a distinct heading in its own section.
+const historySections=[];
+function applicationHistoryControls(){
+  if(!boundPosting||workdayPage)return [];
+  const headings='h1,h2,h3,h4,h5,h6,legend,[role=heading]';
+  const targets=[];
+  for(const [kind,section,action] of [
+    ['add_education',/^education$/i,/^add (?:another )?education$/i],
+    ['add_experience',/^(?:work )?experience$/i,/^add (?:another )?(?:work )?experience$/i]
+  ]){
+    const buttons=find('button,[role=button]').filter(el=>action.test(text(el)));
+    if(buttons.length!==1)continue;
+    const el=buttons[0],label=clean(el.getAttribute('aria-label'));
+    const report={kind,button:el.tagName==='BUTTON'?el.type:'custom',state:'unverified'};
+    historySections.push(report);
+    if(el.form&&report.button==='submit'){
+      report.state='editing';
+      report.localForm=find('button,input[type=submit]',el.form).filter(b=>b.type==='submit').length===1&&
+        !find('input[type=file]',el.form).length;
+      report.fields=find('input:not([type=hidden]),textarea,select',el.form).length;
+      report.cancel=find('button',el.form).some(b=>/^cancel$/i.test(text(b)));
+      report.samePage=formAction(el)===location.href
+    }
+    const oracleEntry=report.button==='submit'&&report.samePage&&report.cancel&&
+      location.hostname.endsWith('.oraclecloud.com')&&location.pathname.startsWith('/hcmUI/CandidateExperience/');
+    if(!safeButton(el,oracleEntry)||el.matches('[aria-labelledby],[form],[onmouseup],[onkeydown]')||el.closest('[inert],nav,header,[role=search]')||
+       (label&&!action.test(label))||sensitive.test(words([el.title,el.getAttribute('aria-description'),described(el),el.id,el.name].join(' '))))continue;
+    const region=el.closest('section,fieldset,[role=group],[role=region]');
+    for(let node=el.parentElement;node&&node!==document.body&&node.tagName!=='FORM';node=node.parentElement){
+      const titles=find(headings,node).filter(h=>!h.closest('button'));
+      if(titles.length){
+        if(titles.length===1&&section.test(text(titles[0]))&&
+           (titles[0].compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING)){
+          const inputs=find('input:not([type=hidden]),select,textarea',node);
+          report.state=inputs.length?'editing':'new';
+          if(!inputs.length){
+            if(!oracleEntry)targets.push({el,kind,section:text(titles[0]),local:true});
+            break
+          }
+          // Some single-page portals put every row editor and the final Submit
+          // in one form. A row click may run its handler, never the form action.
+          const fieldNames=inputs.map(e=>labelOf(e).replace(/\*/g,'').trim());
+          const expected=kind==='add_education'?[/^degree$/i,/^major$/i,/^school$/i]:
+            [/^(?:employer(?: name)?|company(?: name)?)$/i,/^(?:job title|title|position)$/i,/^start date/i];
+          const cancel=find('button',node).filter(b=>/^cancel$/i.test(text(b)));
+          const finals=find('button,input[type=submit]').filter(b=>/^submit(?: application)?$/i.test(text(b)||b.value));
+          report.fields=inputs.length;
+          report.distinct=finals.length===1&&!node.contains(finals[0]);
+          report.cancel=cancel.length===1;
+          report.recognized=expected.every(regex=>fieldNames.some(n=>regex.test(n)));
+          if(!report.distinct||!report.cancel||!report.recognized||!oracleEntry||
+             el.closest('form')!==el.form||finals[0].form!==el.form||
+             find('input[type=file],input[type=password],[aria-invalid=true],[aria-busy=true],[aria-expanded=true]',node).length||
+             fieldNames.some(n=>sensitive.test(words(n)))||
+             inputs.some(e=>e.form!==el.form||e.matches(':invalid')||
+               (e.required||e.getAttribute('aria-required')==='true')&&!e.value.trim()||
+               (state.unconfirmed?.has(e)&&!confirmedChoice(e,state.unconfirmed.get(e)))||
+               (e.value&&state.queries.get(e)===e.value)))break;
+          targets.push({el,kind,section:text(titles[0]),local:true,stage:'entry',
+            proof:inputs.map(e=>[e.id,e.name,e.value,e.checked])});
+        }
+        break
+      }
+      if(node===region)break
+    }
+  }
+  return targets
+}
+// Only offer fixed, non-submitting controls for the current document.
 function availableControls(){
   const selected=selectedWorkMonth();
   if(selected)return [selected];
@@ -206,7 +269,8 @@ function availableControls(){
       !region.querySelector('input,form,textarea,select')
   });
   if(cookies.length===1)return [{kind:'decline_cookies',el:cookies[0]}];
-  if(dialogs.length||step!=='My Experience')return [];
+  if(dialogs.length)return [];
+  if(step!=='My Experience')return applicationHistoryControls();
   const controls=workDates();
   for(const [name,kind] of [['Work Experience','add_experience'],['Education','add_education']]){
     const groups=find('h3,h4,h5,[role=heading]').filter(h=>text(h)===name);
@@ -219,7 +283,7 @@ function availableControls(){
   }
   return controls
 }
-const controls=availableControls().map(c=>({...c,id:handle(c.el,c.kind,'control',[text(c.el),step,c.section,c.month])}));
+const controls=availableControls().map(c=>({...c,id:handle(c.el,c.kind,'control',[text(c.el),step,c.section,c.month,c.stage,c.proof])}));
 if(command.action==='interact'){
   const c=controls.find(x=>x.id===command.field);
   if(!c||!here()||Object.keys(command).length!==2||!priorControls||priorControls.expires<Date.now()||
@@ -227,11 +291,18 @@ if(command.action==='interact'){
   if(c.kind==='open_work_calendar'){
     globalThis.__internshipCalendar={...c,expires:Date.now()+30000,url:location.href,previous:find('button')};
   }
-  c.el.click();
+  const preventSubmit=event=>{event.preventDefault();event.stopImmediatePropagation()};
+  if(c.local)window.addEventListener('submit',preventSubmit,true);
+  const preventDefault=event=>{if(event.target===c.el)event.preventDefault()};
+  if(c.stage==='entry')window.addEventListener('click',preventDefault,true);
+  try{c.el.click()}finally{
+    window.removeEventListener('click',preventDefault,true);
+    window.removeEventListener('submit',preventSubmit,true)
+  }
   return {status:'ok',performed:c.kind}
 }
 const controlList=()=>{globalThis.__internshipControls={entries:controls,expires:Date.now()+60000};
-  return controls.map(({kind,id,section})=>section?{kind,id,section}:{kind,id})};
+  return controls.map(({kind,id,section,stage})=>({kind,id,...section&&{section},...stage&&{stage}}))};
 const confirmMonth=controls.some(c=>c.kind==='confirm_work_month');
 if(confirmMonth||controls.some(c=>c.kind==='decline_cookies')){
   const result=fail(confirmMonth?'work_calendar':'optional_cookies');
@@ -242,6 +313,34 @@ if(confirmMonth||controls.some(c=>c.kind==='decline_cookies')){
   return result
 }
 if(dialogs.length)return fail('open_dialog');
+// The native app runs this check on both sides of a private viewport capture.
+// No field values, URLs, page text or credentials are returned by the guard.
+if(command.action==='snapshot'){
+  if(Object.keys(command).length!==1||typeof expectedHref!=='string'||!here()||
+     find('iframe').some(frame=>!(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&
+       frame.getBoundingClientRect().height>0&&frame.getBoundingClientRect().height<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src)))||
+     find('object,embed,video,canvas,input[autocomplete^="cc-"],[autocomplete~="new-password"]').length||
+     find('input,textarea,[contenteditable=true]').some(e=>
+       /password|passcode|one.time|verification.code|security.code|\botp\b|\bpin\b|\bssn\b|credit.card|social.security|bank.account/i.test(
+         [e.name,e.id,e.placeholder,e.getAttribute('aria-label'),...Array.from(e.labels||[],text)].join(' ')))||
+     /(?:^|\/)(?:login|auth|signin|register|verify|password|otp)(?:[/?#]|$)/i.test(location.pathname)||
+     /\b(?:enter|type|sent|receive|send|resend)\b.{0,45}\b(?:code|password|passcode|otp)\b/i.test(body))
+    return fail('private_screen');
+  // Send normalized rectangles only to the native encoder. Never change
+  // focus, edit the page or reveal the contents of an input to this action.
+  const masks=[];
+  if(!innerWidth||!innerHeight)return fail('viewport_unavailable');
+  for(const node of find('input,textarea,select,[role=textbox],[role=combobox],[role=listbox],[role=option],[role=checkbox],[role=radio],[contenteditable]:not([contenteditable=false]),.file-upload')){
+    const r=node.getBoundingClientRect();
+    if(r.right<=0||r.bottom<=0||r.left>=innerWidth||r.top>=innerHeight)continue;
+    const box=[Math.max(0,r.left-4)/innerWidth,Math.max(0,r.top-4)/innerHeight,
+      Math.min(innerWidth,r.right+4)/innerWidth,Math.min(innerHeight,r.bottom+4)/innerHeight];
+    if(!box.every(Number.isFinite)||masks.length>=200)return fail('viewport_unavailable');
+    masks.push(box);
+  }
+  return {status:'ok',capture:true,masks,viewport:[innerWidth,innerHeight,scrollX,scrollY]}
+}
+
 const radios=[...document.querySelectorAll('input[type=radio]')];
 const ashby=location.origin==='https://jobs.ashbyhq.com'&&!generic&&
   /^\/[-a-z0-9_.]+\/[a-z0-9-]+(?:\/application)?\/?$/i.test(location.pathname);
@@ -320,7 +419,36 @@ function choiceRow(el){
 }
 const comboBox=e=>e.closest('.select__control,[class*="-control"],.select__container,.select,.input-wrapper')||e.parentElement?.parentElement;
 const chosen=e=>comboBox(e)?.querySelector('[class*="single-value"],[class*="singleValue"],[class*="multi-value"],[class*="multiValue"]');
+const oracleCombo=e=>boundPosting&&location.hostname.endsWith('.oraclecloud.com')&&
+  location.pathname.startsWith('/hcmUI/CandidateExperience/')&&e.matches('input[role=combobox]')&&e.type==='text';
+function oracleList(e){
+  const ids=new Set([e.getAttribute('aria-controls'),e.getAttribute('aria-owns')].map(clean).filter(Boolean));
+  if(ids.size!==1)return;
+  const lists=[...document.querySelectorAll('[role=listbox][id]')].filter(l=>ids.has(l.id));
+  if(lists.length===1)return lists[0]
+}
+// Oracle can keep the previous validation error until the combobox blurs.
+// Recheck the exact attempted selection without re-clicking or sending its value.
+function confirmedChoice(e,attempt){
+  const expected=typeof attempt==='string'?attempt:attempt?.value;
+  if(!expected||e.value!==expected||e.getAttribute('aria-expanded')==='true'||
+     e.getAttribute('aria-invalid')==='true'||!e.validity.valid)return false;
+  const list=oracleList(e);
+  if(visible(list))return false;
+  // A session may span an update from the earlier string-only attempt record.
+  if(typeof attempt==='string')return state.queries.has(e)&&state.queries.get(e)!==expected&&
+    document.activeElement!==e&&!list?.querySelector('[aria-selected=true]');
+  const {list:menu,target,query,wasSelected}=attempt;
+  if(visible(menu)||(menu.isConnected&&menu!==list))return false;
+  if(e.value===query&&(wasSelected||target.getAttribute('aria-selected')!=='true'))return false;
+  return ![...(list||menu).querySelectorAll('[role=option][aria-selected=true]')].some(o=>text(o)!==e.value)
+}
 const selected=e=>{
+  if(oracleCombo(e)){
+    if(e.value||e.getAttribute('aria-expanded')!=='false')return '';
+    const items=oracleList(e)?.querySelectorAll('[role=option][aria-selected=true]');
+    return items?.length===1?text(items[0]):''
+  }
   const box=comboBox(e);
   return text(chosen(e))||text(box?.querySelector('.select__value-container--has-value'))
 }
@@ -332,7 +460,9 @@ const uploadPresent=block=>/[\p{L}\p{N}_-]\.pdf\b|remove file|delete file/iu.tes
 // Never borrow a sibling question's asterisk or attached filename.
 function uploadScope(e){
   const block=e.closest('.file-upload,[class*="file-upload"],[role=group],fieldset')||e.parentElement;
-  return block&&!block.matches('form,body')&&block.querySelectorAll('input[type=file]').length===1&&
+  // A section containing a replacement file card is not proof that its
+  // separate picker is filled. Only use a local upload widget as evidence.
+  return block&&!block.matches('form,body,section')&&block.querySelectorAll('input[type=file]').length===1&&
     ![...block.querySelectorAll('.file-upload')].some(g=>!g.contains(e))?block:null
 }
 const popupSelector='button[aria-haspopup=listbox],button[role=combobox],button[data-automation-id=selectWidget]';
@@ -372,13 +502,25 @@ function describe(e){
   const required=!!(upload?.getAttribute('aria-required')==='true'||
     e.required||e.getAttribute('aria-required')==='true'||label.includes('*')||
     (upload&&/r[eé]sum[eé]\s*(\/\s*cv\s*)?\*/i.test(text(upload))));
+  // Protect a value left by an unconfirmed choice without counting it toward review.
+  const attempt=combo&&state.unconfirmed?.get(e);
+  if(attempt&&confirmedChoice(e,attempt)){
+    state.unconfirmed.delete(e);
+    state.queries.delete(e)
+  }
+  const pending=combo&&state.unconfirmed?.has(e)===true;
   const filled=upload?!!e.files?.length||uploadPresent(upload):prompt?!!promptSelection(prompt):
-    combo?!!(selected(e)||(e.value&&state.queries.get(e)!==e.value)):!!e.value;
-  const invalid=e.getAttribute('aria-invalid')==='true'||(filled&&!combo&&e.validity?.valid===false);
-  const editable=!!(label&&label.length<=800&&!filled&&safeForm(e)&&!e.matches(':disabled,[aria-disabled=true],[list]')&&!e.multiple&&
+    combo?!pending&&!!(selected(e)||(e.value&&state.queries.get(e)!==e.value)):!!e.value;
+  const invalid=pending||e.getAttribute('aria-invalid')==='true'||(filled&&!combo&&e.validity?.valid===false);
+  const editable=!!(label&&label.length<=800&&!filled&&!pending&&safeForm(e)&&!e.matches(':disabled,[aria-disabled=true],[list]')&&!e.multiple&&
     !sensitive.test(words([label,e.name,e.id,e.autocomplete,described(e),groupLabel(groupOf(e))].join(' ')))&&
     (combo||(!e.readOnly&&['select','text','textarea','email','tel','url','number','month','date'].includes(type))));
   const field={id:handle(e,label,type),label:label.slice(0,800),type,required,filled,editable,invalid};
+  if(oracleCombo(e)&&pending){
+    field.selection={matched:(typeof attempt==='string'?attempt:attempt.value)===e.value,
+      expanded:e.getAttribute('aria-expanded')==='true',rejected:e.getAttribute('aria-invalid')==='true'||!e.validity.valid,
+      menuOpen:!!visible(oracleList(e)),linked:!!oracleList(e),hasChoice:!!oracleList(e)?.querySelector('[aria-selected=true]')}
+  }
   if(step==='My Experience'){
     const row=e.closest('[data-automation-id^="workExperience-"],[data-automation-id^="education-"]');
     const m=row?.dataset.automationId.match(/^(workExperience|education)-([1-9]\d*)$/);
@@ -553,28 +695,46 @@ if(acknowledging&&(!privacy||Object.keys(command).length!==2||command.field!==pr
     priorPrivacy.pending||priorPrivacy.expires<Date.now()))return fail('inspect_again');
 // Navigation is a single-use capability for the exact observed control.
 // No caller-provided selector, script, URL, or arbitrary button label.
-function advanceTarget(){
-  if(truncated||rows.some(({field})=>field.invalid||field.required&&!field.filled)||
-     find('.error-message,[role=alert]').some(e=>text(e))||
-     [...headings,...find('p').map(text)].some(h=>/^review (?:your )?application\b/i.test(h))||
-     /(?:by|when you) (?:click(?:ing)?|select(?:ing)?|press(?:ing)?|continu(?:e|ing)|proceed(?:ing)?).{0,100}(?:agree|accept|consent|submit|send|certify)/i.test(body))return;
+function advanceTarget(info={}){
+  const controls=find('button,a[href],input[type=submit],input[type=button],[role=button],[role=tab]');
+  const caption=e=>text(e)||(e.tagName==='INPUT'?clean(e.value):'')||clean(e.getAttribute('aria-label'));
+  const enabled=e=>!e.matches(':disabled,[disabled],[aria-disabled=true],[aria-selected=true]')&&!e.closest('[inert],[aria-disabled=true]');
+  const apply=/^apply(?: now| (?:for|to) (?:this )?(?:job|position|role))?$/i;
+  const forward=/^(?:next(?: step)?|continue(?: to (?:the )?application)?|proceed(?: to (?:the )?application)?)$/i;
+  const finalLabel=/^(?:submit|send application|finish|complete application|confirm application|apply and submit|one.click apply)\b/i;
+  const likely=/^(?:apply|application|next|continue|proceed|save and continue|submit|send application|finish|complete application|confirm application|(?:log|sign) in to apply)\b/i;
+  const labels=controls.filter(e=>likely.test(caption(e)));
+  // Keep the report small and return only navigation vocabulary. Never echo
+  // an arbitrary DOM label, destination, query parameter or input value.
+  info.controls=labels.slice(0,8).map(e=>{
+    const label=caption(e);
+    const known=apply.test(label)||forward.test(label)||/^(application|save and continue|submit(?: application)?|finish|(?:sign|log) in to apply)$/i.test(label);
+    return {label:known?label:'Other',enabled:enabled(e),
+      kind:e.tagName==='A'?'link':e.type==='submit'?'submit':e.matches('div,span')?'custom':'button'}
+  });
+  const stop=reason=>{info.reason=reason};
+  if(controls.some(e=>finalLabel.test(caption(e))||finalLabel.test(clean(e.getAttribute('aria-label')))))return stop('final_action');
+  if(truncated)return stop('truncated');
+  if(rows.some(({field})=>field.invalid||field.required&&!field.filled))return stop('incomplete');
+  if(find('.error-message,[role=alert]').some(e=>text(e)))return stop('page_alert');
+  if([...headings,...find('p').map(text)].some(h=>/^(?:review (?:your )?application|review (?:and|&) submit|final review)\b/i.test(h)))return stop('review');
+  if(/(?:by|when you) (?:click(?:ing)?|select(?:ing)?|press(?:ing)?|continu(?:e|ing)|proceed(?:ing)?).{0,100}(?:agree|accept|consent|submit|send|certify|acknowledge|attest)/i.test(body))return stop('consent');
   const accepted=terms.filter(t=>t.field.filled&&acceptedTerms.get(t.el)?.session===termsSession&&
     acceptedTerms.get(t.el)?.signature===t.signature);
   const disclosures=step==='Voluntary Disclosures'&&accepted.length>0;
   if(workdayPage&&stages.some(s=>['Review','Self Identify','Take Assessment'].includes(s)||
-     s==='Voluntary Disclosures'&&!disclosures))return;
+     s==='Voluntary Disclosures'&&!disclosures))return stop('manual_step');
   let remaining=body;
   for(const t of accepted)remaining=remaining.replace(t.labels[0],' ');
-  const controls=find('button,a[href],input[type=submit],input[type=button],[role=button],[role=tab]');
-  const caption=e=>text(e)||(e.tagName==='INPUT'?clean(e.value):'');
-  if(controls.some(e=>/^(?:submit|send application|finish|complete application|confirm application)\b/i.test(caption(e))))return;
   const saveStep=e=>(disclosures||['My Information','My Experience','Application Questions'].includes(step))&&
     /^Save and Continue$/i.test(caption(e))&&safeButton(e)&&
     ['bottom-navigation-next-button','pageFooterNextButton'].includes(e.dataset.automationId)&&
     !find('[aria-invalid=true],[aria-busy=true],button[aria-expanded=true],input[type=checkbox][required]:not(:checked)').length&&
     !/\b(?:i (?:certify|agree|accept|acknowledge|consent|attest|authorize|have read)|under penalty|electronic signature)\b/i.test(remaining);
-  let candidates=controls.filter(e=>(!disclosures&&/^(?:apply(?: now| for this job)?|application|next(?: step)?)$/i.test(caption(e))||saveStep(e))&&
-    !e.matches(':disabled,[aria-disabled=true],[aria-selected=true]'));
+  const recognized=labels.filter(e=>(!disclosures&&(apply.test(caption(e))||forward.test(caption(e))||
+    /^application$/i.test(caption(e))))||saveStep(e));
+  let candidates=recognized.filter(enabled);
+  if(!candidates.length)return stop(recognized.length?'disabled':labels.length?'unsupported_label':'no_navigation');
   // Ashby can have both a tab and a footer link to the very same application.
   // Only allow a displayed link to this exact job's application route.
   const ashbyOverview=ashby&&!/\/application\/?$/.test(location.pathname)&&!rows.length;
@@ -583,35 +743,67 @@ function advanceTarget(){
     const links=candidates.filter(e=>e.tagName==='A'&&e.href===dest&&
       /^(?:application|apply|apply for this job|apply now)$/i.test(caption(e)));
     if(links.length)candidates=[links.find(e=>/^application$/i.test(caption(e)))||links[0]];
-    else if(candidates.some(e=>e.tagName==='A'))return
+    else if(candidates.some(e=>e.tagName==='A'))return stop('unsafe_destination')
   }
-  if(candidates.length!==1)return;
-  const el=candidates[0],label=caption(el);
-  const next=/^next/i.test(label)||saveStep(el);
-  if(!safeForm(el)||el.closest('[aria-disabled=true],label,[role=search],[onclick],[onmousedown]')||
-     el.matches('[formaction],[formmethod],[formtarget],[download],[ping]')||
-     el.parentElement?.closest('a,button,[role=button]')||
-     (/^application$/i.test(label)&&!el.matches('[role=tab]')&&!(ashbyOverview&&el.tagName==='A'))||
-     (!next&&rows.some(r=>visible(r.el))))return;
-  const details=[el.id,el.name,el.title,el.getAttribute('aria-label'),described(el),el.value].join(' ');
-  const final=/\b(submit|send|apply now and|finish|finalize|complete|confirm|accept|sign|register|create account|delete|withdraw|one click)\b/i;
-  if(sensitive.test(words(details))||final.test(words(details)))return;
-  if(el.tagName==='A'){
-    if(el.protocol!=='https:'||el.username||el.password||el.port||!/\.[a-z]{2,63}$/.test(el.hostname)||
-       /(^|\.)(?:localhost|local|internal|home\.arpa)$/.test(el.hostname)||
-       (el.target&&!/^_(self|blank)$/i.test(el.target))||el.href===location.href||
-       (next&&(el.origin!==location.origin||!/(?:\/next|\/step|\/application\/\d)/i.test(el.pathname))))return;
-    try{if(final.test(words(decodeURIComponent(el.pathname+el.search+el.hash))))return}catch{return}
-  }else if(!el.matches('button[type=button],input[type=button]')&&
-           !(el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form')))return;
-  const signature=JSON.stringify([location.href,step,label,el.href,formAction(el),details,rows.map(r=>[r.field.id,r.field.filled])]);
-  return {el,label,signature}
+  // Sticky and inline Apply links can refer to the same application. Two
+  // JavaScript callbacks with the same caption are not equivalent evidence.
+  if(candidates.length>1&&candidates.every(e=>e.tagName==='A'&&apply.test(caption(e))&&
+     e.href===candidates[0].href&&!e.matches('[onclick],[onmousedown],[download],[ping],[formaction]'))){
+    candidates=[candidates[0]];
+  }
+  if(candidates.length>1&&(candidates.length>4||rows.length||!headings.some(h=>norm(h).includes(norm(role)))||
+     !candidates.every(e=>apply.test(caption(e))&&norm(caption(e))===norm(caption(candidates[0]))&&
+        e.matches('button,div[role=button],span[role=button]')&&!e.closest('form'))))return stop('ambiguous');
+  const targetFor=el=>{
+    const label=caption(el);
+    const next=forward.test(label)||saveStep(el);
+    if(/^(continue|proceed)/i.test(label)&&
+       (/\b(?:i (?:certify|agree|accept|acknowledge|consent|attest|authorize|have read)|under penalty|electronic signature)\b/i.test(remaining)||
+        find('[aria-busy=true],input[type=checkbox][required]:not(:checked)').length))return stop('consent');
+    if(!safeForm(el)||el.closest('[aria-disabled=true],label,[role=search],[onclick],[onmousedown]')||
+       el.matches('[formaction],[formmethod],[formtarget],[download],[ping]')||
+       el.parentElement?.closest('a,button,[role=button]')||
+       (/^application$/i.test(label)&&!el.matches('[role=tab]')&&!(ashbyOverview&&el.tagName==='A'))||
+       (!next&&rows.some(r=>visible(r.el))))return stop('unsafe_control');
+    const details=[el.id,el.name,el.title,el.getAttribute('aria-label'),described(el),el.value].join(' ');
+    const final=/\b(submit|send|apply now and|finish|finalize|complete|confirm|accept|sign|register|create account|delete|withdraw|one click)\b/i;
+    if(sensitive.test(words(details))||final.test(words(details)))return stop('unsafe_control');
+    if(el.tagName==='A'){
+      if(el.protocol!=='https:'||el.username||el.password||el.port||!/\.[a-z]{2,63}$/.test(el.hostname)||
+         /(^|\.)(?:localhost|local|internal|home\.arpa)$/.test(el.hostname)||
+         (el.target&&!/^_(self|blank)$/i.test(el.target))||el.href===location.href||
+         (next&&(el.origin!==location.origin||!/(?:\/next|\/step|\/application\/\d)/i.test(el.pathname))))return stop('unsafe_destination');
+      try{if(final.test(words(decodeURIComponent(el.pathname+el.search+el.hash))))return stop('unsafe_destination')}catch{return stop('unsafe_destination')}
+    }else if(el.matches('div[role=button],span[role=button]')){
+      if(el.closest('[contenteditable=true]')||el.matches('[form],[type],[href],[aria-haspopup]')||
+         el.querySelector('button,input,textarea,select,a,[role=button],[contenteditable=true]'))return stop('unsafe_control');
+    }else if(!el.matches('button[type=button],input[type=button]')&&
+             !(el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form')))return stop('submit_capable');
+    const signature=JSON.stringify([location.href,headings,step,label,el.href,formAction(el),details,rows.map(r=>[r.field.id,r.field.filled])]);
+    return {el,label,signature,expires:Date.now()+60000}
+  };
+  if(candidates.length===1)return targetFor(candidates[0]);
+  const options=candidates.map(targetFor);
+  if(options.some(o=>!o))return;
+  const group=options.map(o=>o.signature);
+  const choices=options.map(({el,label},index)=>{
+    const rect=el.getBoundingClientRect();
+    const position=rect.bottom<=0?'above':rect.top>=innerHeight?'below':rect.top<innerHeight/2?'upper':'lower';
+    return {label,index,position}
+  });
+  return {options:options.map((o,i)=>({...o,signature:JSON.stringify([group,i,choices])})),choices}
 }
 if(command.action==='advance'){
-  const next=advanceTarget();
-  if(Object.keys(command).length!==1||!next||priorAdvance?.el!==next.el||priorAdvance.signature!==next.signature||!here())
+  const observed=advanceTarget();
+  const index=priorAdvance?.choices?.findIndex(c=>c.id===command.field);
+  const next=observed?.options?observed.options[index]:observed;
+  const previous=priorAdvance?.options?priorAdvance.options[index]:priorAdvance;
+  if(!next||!previous||Object.keys(command).length!==(observed.options?2:1)||
+     previous.el!==next.el||previous.expires<Date.now()||previous.signature!==next.signature||!here())
     return fail('inspect_again');
-  next.el.click();
+  const stopSubmit=event=>event.preventDefault();
+  window.addEventListener('submit',stopSubmit,true);
+  try{next.el.click()}finally{window.removeEventListener('submit',stopSubmit,true)}
   return {status:'ok',advanced:true}
 }
 // Workday replaces the file input with a read-only upload receipt at
@@ -652,6 +844,55 @@ function workdayReviewResume(){
   const label='Résumé';
   return {id:handle(heading,label,'file'),label,type:'file',required:false,filled:true,editable:false,invalid:false}
 }
+// Oracle replaces the required picker with a document card. Count only the
+// board's fixed filename in the supporting-documents section, never an import.
+function oracleResumeReceipt(fields){
+  if(!boundPosting||!location.hostname.endsWith('.oraclecloud.com')||
+     !location.pathname.startsWith('/hcmUI/CandidateExperience/')||
+     fields.some(f=>f.type==='file'&&!/import|autofill/i.test(f.label)&&/r[eé]sum[eé]|\bcv\b/i.test(f.label)))return;
+  const headings=find('h1,h2,h3,h4,h5,h6,[role=heading]');
+  const titles=headings.filter(e=>/^Supporting Documents(?: and URLs)?$/i.test(text(e)));
+  if(titles.length!==1)return;
+  const title=titles[0],next=headings[headings.indexOf(title)+1];
+  let section=title.closest('section,fieldset,[role=region]');
+  if(!section){
+    section=title.parentElement;
+    while(section&&text(section)===text(title))section=section.parentElement
+  }
+  if(!section||section.matches('body,html,main,form'))return;
+  const inSection=e=>(title.compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+    (!next||(next.compareDocumentPosition(e)&Node.DOCUMENT_POSITION_PRECEDING));
+  const captions=e=>[text(e),e.title,e.getAttribute('aria-label')].map(clean).filter(Boolean);
+  const removal=/^(?:remove|delete)(?: (?:uploaded |attached )?(?:file|attachment|document|r[eé]sum[eé]|cv))?(?::? ["']?Resume\.pdf["']?)?$/i;
+  const unrelated=/\b(?:uploading|pending|failed|errors?|processing|rejected|removed|import|autofill|cover letter|transcript)\b/i;
+  const invalid='[role=alert],[aria-busy=true],[aria-invalid=true]';
+  const cards=new Set();
+  for(const button of find('button,[role=button],a',section).filter(inSection)){
+    const actions=captions(button).filter(s=>/\b(remove|delete)\b/i.test(s));
+    if(!actions.length||!actions.every(s=>removal.test(s))||button.closest(invalid))continue;
+    let card;
+    // Check the surrounding field even when the inner card looks complete.
+    for(let box=button.parentElement;box&&box!==section&&inSection(box);box=box.parentElement){
+      if(box.querySelector('input[type=file],h1,h2,h3,h4,h5,h6,[role=heading]'))break;
+      const own=Array.from(box.childNodes).filter(n=>n.nodeType===Node.TEXT_NODE).map(text);
+      if(card){
+        // The next wrapper may also contain a separate cover-letter picker.
+        const context=[box.title,box.getAttribute('aria-label'),described(box),...own,
+          ...find(':scope > label,:scope > legend,:scope > [role=status]',box).map(text)];
+        if(context.some(s=>unrelated.test(s))||find(':scope > [role=alert]',box).length){card=null;break}
+        continue
+      }
+      const labels=[...captions(box),...own,...find('*',box).flatMap(captions)];
+      if(labels.some(s=>unrelated.test(s))||find(invalid,box).length)break;
+      if(labels.some(s=>/^Resume\.pdf(?:\s+\(?\d+(?:\.\d+)?\s*(?:[KM]B|bytes)\)?)?$/i.test(s))||actions.some(s=>/Resume\.pdf["']?$/i.test(s)))card=box;
+      // A removal control for another file cannot prove a sibling upload.
+      else if(labels.some(s=>/\.(?:pdf|docx?)\b/i.test(s)))break
+    }
+    if(card)cards.add(card)
+  }
+  if(cards.size===1)return {id:handle([...cards][0],'Résumé','file'),label:'Résumé',type:'file',
+    required:true,filled:true,editable:false,invalid:false}
+}
 if(command.action==='inspect'){
   const pending=terms.filter(t=>!t.field.filled);
   if(pending.length){
@@ -664,6 +905,8 @@ if(command.action==='inspect'){
     globalThis.__internshipPrivacy=privacy
   }
   const fields=rows.map(r=>r.field);
+  const receipt=oracleResumeReceipt(fields);
+  if(receipt)fields.push(receipt);
   if(step==='My Experience'&&!fields.some(f=>f.type==='file'&&/r[eé]sum[eé]/i.test(f.label))){
     const sections=find('[data-automation-id="resumeSection"],[data-automation-id="resumeUpload"]');
     if(sections.length===1){
@@ -683,26 +926,59 @@ if(command.action==='inspect'){
     fields.push({id:handle(block,label,'file'),label,type:'file',required:block.getAttribute('aria-required')==='true',
       filled:uploadPresent(block),editable:false,invalid:block.getAttribute('aria-invalid')==='true'})
   }
-  const submitVisible=find('button,input[type=submit]').some(e=>/^submit( application)?$/i.test(text(e)||e.value));
-  const errors=Number(truncated)+fields.filter(f=>f.invalid).length+find('.error-message,[role=alert]').filter(e=>text(e)).length;
+  const submitVisible=!historySections.some(s=>s.state==='editing')&&find('button,input[type=submit]').some(e=>/^submit( application)?$/i.test(text(e)||e.value));
+  const alerts=find('.error-message,[role=alert]').filter(e=>{
+    const message=text(e);
+    if(!message)return false;
+    if(!boundPosting||!location.hostname.endsWith('.oraclecloud.com')||!location.pathname.startsWith('/hcmUI/CandidateExperience/')||
+       e.matches('.error-message')||e.closest('[aria-invalid=true]')||e.id&&rows.some(r=>
+         [r.el.getAttribute('aria-describedby'),r.el.getAttribute('aria-errormessage')].some(ids=>ids?.split(/\s+/).includes(e.id))))return true;
+    const rect=e.getBoundingClientRect();
+    if(!e.closest('[aria-hidden=true]')&&rect.width>1&&rect.height>1)return true;
+    // A live region announces a completed local save. Never suppress a
+    // field error, a visible alert or a message containing additional text.
+    if(/^Saved$/i.test(message))return false;
+    return !/^(?:the )?(?:work )?(?:education|experience)(?: entry| item| record)? (?:was |has been )?(?:successfully )?(?:added|saved)(?: successfully)?[.!]?$/i.test(message)
+  });
+  const errors=Number(truncated)+fields.filter(f=>f.invalid).length+alerts.length;
   const result={status:'ok',fields,submitVisible,errors};
+  if(alerts.length)result.alerts=alerts.slice(0,8).map(e=>{
+    const content=text(e);
+    const category=[['date',/\b(?:date|month|year|acquired)\b/i],['file',/pdf|file|upload|document/i],
+      ['history',/experience|education|employer|school/i],['required',/required|mandatory/i],['saved',/success|saved|added/i],
+      ['validation',/field|invalid|error|failed|missing/i],['location',/address|city|country/i],['options',/option|choice|selected|suggestion|result/i],
+      ['account',/sign in|code|email|verification/i]].find(([,re])=>re.test(content))?.[0]||'unknown';
+    const box=e.getBoundingClientRect();
+    return {category,hidden:!!e.closest('[aria-hidden=true]')||box.width<=1||box.height<=1,
+      error:e.matches('.error-message'),linked:!!e.id&&rows.some(r=>[r.el.getAttribute('aria-describedby'),r.el.getAttribute('aria-errormessage')].some(ids=>ids?.split(/\s+/).includes(e.id)))};
+  });
   if(identity?.fill){
     globalThis.__internshipDisabilityIdentity={anchor:identity.anchor,fields:identity.fields,
       fingerprint:identity.fingerprint,session:identitySession,expires:Date.now()+60000};
     result.disabilityIdentity=true
   }
   if(step)result.step=step;
-  if(controls.length&&!truncated&&!submitVisible)result.controls=controlList();
+  if(historySections.length)result.history=historySections;
+  if(controls.length&&!truncated&&(!submitVisible||controls.every(c=>c.local)))result.controls=controlList();
   if(submitVisible&&!errors&&!fields.length){
     const receipt=workdayReviewResume();
     if(typeof receipt==='string')result.reviewCheck=receipt;
     else if(receipt)fields.push(receipt)
   }
   if(truncated)result.truncated=true;
-  const next=!errors&&!submitVisible&&advanceTarget();
+  const navigation={};
+  const candidate=advanceTarget(navigation);
+  const next=!errors&&!submitVisible&&candidate;
+  if(!next&&!navigation.reason)navigation.reason=submitVisible?'final_action':'validation_error';
+  result.navigation=navigation;
   if(next){
     globalThis.__internshipAdvance=next;
-    result.advance=next.label
+    if(next.options){
+      next.choices.forEach(c=>{
+        c.id='f0-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
+      });
+      navigation.choices=next.choices
+    }else result.advance=next.label
   }
   return result
 }
@@ -714,17 +990,20 @@ let value=acknowledging?text(privacy.choice):command.value??'';
 if(typeof value!=='string'||value.length>10000||!acknowledging&&!['fill','options'].includes(command.action))return fail('invalid_action');
 if(command.action==='fill'&&!value.trim())return fail('empty_value');
 const same=()=>here()&&visible(el)&&safeForm(el)&&(row.targets?choiceRow(el).field:describe(el)).id===field.id;
-const setValue=v=>{
+const setValue=(v,commit=true)=>{
   const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v);
   el.dispatchEvent(new Event('input',{bubbles:true}));
-  if(same())el.dispatchEvent(new Event('change',{bubbles:true}))
+  if(commit&&same())el.dispatchEvent(new Event('change',{bubbles:true}))
 };
 const checkLater=(read,attempts=4)=>new Promise(resolve=>{
+  // Hidden WebKit timers can take a second per tick. Stay inside the native
+  // eight-second command timeout even for a menu that never appears.
+  const deadline=Date.now()+2500;
   function check(){
     if(!same())return resolve(fail('inspect_again'));
     const result=read();
-    if(result||!--attempts)return resolve(result||fail('not_confirmed'));
+    if(result||!--attempts||Date.now()>=deadline)return resolve(result||fail('not_confirmed'));
     setTimeout(check,120)
   }
   setTimeout(check,120)
@@ -803,11 +1082,22 @@ if(el.matches(popupSelector)||prompt){
   })
 }
 if(field.type==='combobox'){
+  const oracle=!acknowledging&&oracleCombo(el);
+  const safeInput=()=>oracleCombo(el)&&!el.closest('button,a,[role=button],[aria-disabled=true],[onclick],[onmousedown],[onmouseup],[onpointerdown],[onkeydown]')&&
+    !el.matches(':disabled,[list],[oninput],[onchange]');
+  if(oracle&&!safeInput())return fail('manual_field');
   const options=()=>{
     const id=el.getAttribute('aria-controls')||el.getAttribute('aria-owns');
-    const list=id?document.getElementById(id):el.closest('.select__container,.select,.input-wrapper')?.querySelector('[role=listbox]');
+    const list=oracle?oracleList(el):id?document.getElementById(id):el.closest('.select__container,.select,.input-wrapper')?.querySelector('[role=listbox]');
     if(!visible(list)||!list.matches('[role=listbox]'))return [];
     const nodes=find('[role=option]',list);
+    if(oracle){
+      if(el.getAttribute('aria-expanded')==='false'||list.matches('[aria-multiselectable=true],[aria-busy=true]'))return [];
+      return nodes.filter(o=>validChoice(o)&&!blankOption.test(text(o))&&o.closest('[role=listbox]')===list&&
+        !o.closest('button,a,input,label,[role=button],[onclick],[onmousedown],[onmouseup],[onpointerdown]')&&
+        !o.querySelector('button,a,input,label,select,textarea,[role=button],[role=option]')&&
+        (!o.hasAttribute('aria-label')||clean(o.getAttribute('aria-label'))===text(o)))
+    }
     return acknowledging?nodes:nodes.filter(o=>validChoice(o)&&!o.closest('button,a,input,label,[role=button]'))
   };
   if(acknowledging&&priorPrivacy.menu){
@@ -821,11 +1111,16 @@ if(field.type==='combobox'){
     el.scrollIntoView?.({block:'center',behavior:'instant'});
     el.focus({preventScroll:true});
     if(!same()||(acknowledging?privacyTarget()?.signature!==privacy.signature:!describe(el).editable))return fail('inspect_again');
-    if(el.getAttribute('aria-expanded')!=='true'&&!options().length){
+    const closed=()=>el.getAttribute('aria-expanded')!=='true'&&!options().length;
+    if(closed()){
       if(el.classList.contains('select__input')){
         // Greenhouse opens a focused dropdown on ArrowDown release.
         el.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowDown',code:'ArrowDown',keyCode:40,bubbles:true,cancelable:true}))
-      }else el.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}))
+      }else el.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}));
+      const canOpen=()=>oracle&&same()&&safeInput()&&describe(el).editable&&closed();
+      if(canOpen())el.click();
+      if(!value&&canOpen()&&document.activeElement===el)
+        el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,bubbles:true,cancelable:true}))
     }
     if(acknowledging){
       // Opening a menu and choosing an option are separate native calls.
@@ -841,24 +1136,43 @@ if(field.type==='combobox'){
         return {status:'pending',reason:'privacy_options'}
       },18)
     }
-    if(value&&same()&&describe(el).editable){
+    if(value&&same()&&describe(el).editable&&(!oracle||safeInput()&&!el.readOnly)){
       state.queries.set(el,value);
-      setValue(value)
+      // Changing the Oracle field validates the raw search before selection.
+      setValue(value,!oracle)
     }
     return checkLater(()=>{
-      const labels=options().map(text).slice(0,120);
-      return labels.length?{status:'ok',options:labels}:null
+      const items=options(),labels=items.map(text).slice(0,120);
+      if(!labels.length)return null;
+      if(oracle){
+        if(items.length>120||new Set(labels).size!==labels.length)return fail('ambiguous_options');
+        globalThis.__internshipMenu={el,id:field.id,items,labels,list:oracleList(el),query:el.value,expires:Date.now()+30000}
+      }
+      return {status:'ok',options:labels}
     },18)
   }
-  const matches=options().filter(o=>text(o)===value);
+  const items=options(),matches=items.filter(o=>text(o)===value);
+  if(oracle&&(!priorMenu||priorMenu.el!==el||priorMenu.id!==field.id||priorMenu.expires<Date.now()||
+     priorMenu.list!==oracleList(el)||priorMenu.query!==el.value||items.length!==priorMenu.items.length||
+     items.some((item,i)=>item!==priorMenu.items[i]||text(item)!==priorMenu.labels[i])))return fail('choose_visible_option');
   if(!matches.length||matches.length>1&&el.id!=='candidate-location')return fail('choose_visible_option');
   // Only an option in this exact combobox may receive a selection event.
-  const target=matches[0];
+  const target=matches[0],wasSelected=target.getAttribute('aria-selected')==='true';
+  const current=()=>same()&&visible(target)&&options().includes(target)&&text(target)===value&&
+    (!oracle||safeInput()&&el.value===priorMenu.query)&&
+    (!acknowledging||privacyTarget()?.signature===privacy.signature&&privacyOption(options())===target);
   target.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}));
-  if(same()&&visible(target)&&options().includes(target)&&text(target)===value&&
-     (!acknowledging||privacyTarget()?.signature===privacy.signature&&privacyOption(options())===target))
-    target.dispatchEvent(new MouseEvent('click',{button:0,bubbles:true,cancelable:true}));
+  if(oracle&&current())target.dispatchEvent(new MouseEvent('mouseup',{button:0,bubbles:true,cancelable:true}));
+  if(current())target.dispatchEvent(new MouseEvent('click',{button:0,bubbles:true,cancelable:true}));
+  if(oracle)(state.unconfirmed??=new WeakMap()).set(el,{value,list:priorMenu.list,target,wasSelected,query:priorMenu.query});
   return checkLater(()=>{
+    if(oracle){
+      const attempt=state.unconfirmed.get(el);
+      if(attempt?!confirmedChoice(el,attempt):el.value!==value)return null;
+      state.queries.delete(el);
+      state.unconfirmed.delete(el);
+      return {status:'ok',filled:true}
+    }
     const result=selected(el);
     const accepted=result===value||(el.id==='country'&&/^United States(\s*\+1)?$/.test(value)&&
       (result.includes('+1')||text(comboBox(el)).includes('+1')));

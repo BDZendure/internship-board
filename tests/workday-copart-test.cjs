@@ -1,5 +1,5 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync([__dirname+'/../macos/WorkdayLogin.js',__dirname+'/../../macos/WorkdayLogin.js'].find(fs.existsSync),'utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('WorkdayLogin');
 const job='https://copart.wd12.myworkdayjobs.com/en-US/Copart/job/Dallas%2C-TX---Headquarters/Software-Engineering-Intern_JR000001/apply/applyManually';
 const terms='I willingly accept the Terms and Conditions for submitting an application with Copart.';
 const login={email:'fixture@example.org',password:'synthetic'};

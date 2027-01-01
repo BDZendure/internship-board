@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync('macos/PortalAgent.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('PortalAgent');
 const workday='https://example.wd5.myworkdayjobs.com/en-US/Careers/job/Austin/Software-Intern_J123/apply/applyManually';
 const other='https://careers.example.org/job/123';
 function page(html,url=workday){
@@ -9,7 +9,7 @@ function page(html,url=workday){
   d.addEventListener('click',e=>{clicks.push(e.target.id);e.preventDefault()});
   d.addEventListener('submit',()=>assert.fail('never submit'));
   const args={expectedOrigin:w.location.origin,expectedPath:w.location.pathname,expectedHref:url,company:'Example',
-    role:'Software Intern',generalPortal:url===other,approvedPage:false,privacyEnabled:false};
+    role:'Software Intern',generalPortal:url===other,privacyEnabled:false};
   const run=w.Function(...Object.keys(args),'command',script);
   const invoke=(action,params={},extra={})=>run(...Object.values({...args,...extra}),{action,...params});
   const inspect=()=>invoke('inspect'), interact=field=>invoke('interact',{field});

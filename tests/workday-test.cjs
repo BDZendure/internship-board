@@ -1,5 +1,5 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync([__dirname+'/../macos/WorkdayLogin.js',__dirname+'/../../macos/WorkdayLogin.js'].find(fs.existsSync),'utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('WorkdayLogin');
 const url='https://example.wd5.myworkdayjobs.com/en-US/Jobs/job/City/Engineer_REQ-1/apply/applyManually';
 const origin=new URL(url).origin;
 async function scenario(create,issue=''){

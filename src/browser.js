@@ -2,7 +2,7 @@
 const browserBridge=macApp&&window.webkit?.messageHandlers?.localBrowser;
 const universalBrowser=!!browserBridge&&window.internshipsUniversal===true;
 const browserPhases={agent:'GPT is filling this form',running:'Preparing',verification:'Verification needed',signin:'Sign in needed',
-  history:'Check application history',outside:universalBrowser?'Check destination':'Check portal address',input:'Needs input',error:'Check page',
+  history:'Check application history',outside:universalBrowser?'Application link needed':'Check portal address',input:'Needs input',error:'Check page',
   manual:'You have control',review:'Ready for review',parked:'Paused · window hidden',stale:'Queue or profile changed'};
 const browserSend=message=>browserBridge.postMessage(JSON.stringify(message));
 const browserKey=id=>cardFor(id).task?.id||cardFor(id).queueId;
@@ -33,7 +33,7 @@ function browserRows(snapshot){
     const url=local?(direct&&publicLink(direct)===r.application_url?direct:''):r.application_url;
     const duplicate=r.history.same_link||r.history.same_title||rows.some(other=>other!==r&&
       ((url&&canonical(other.application_url)===canonical(r.application_url))||(normal(other.company)===normal(r.company)&&normal(other.role)===normal(r.role))));
-    const binding=JSON.stringify([url,r.company,r.role,r.location,r.profileOverride||'',duplicate]);
+    const binding=JSON.stringify([url,r.company,r.role,r.location,r.profileOverride||'',duplicate,...(r.resumeOverride?[r.resumeOverride]:[])]);
     const reason=!url?'Direct portal link needed':duplicate?'Possible duplicate':!['draft','preparing'].includes(r.status)?'Check existing progress':'';
     return {...r,url,duplicate,binding,reason}
   })
@@ -133,7 +133,7 @@ function browserPreview(parent,task,row,phase){
   const clear=()=>{
     image.hidden=true;image.removeAttribute('src');
     stamp.textContent='';stamp.removeAttribute('datetime');
-    notice.hidden=false;message.textContent=universalBrowser&&phase==='outside'?'Open to verify site':'Preview unavailable'
+    notice.hidden=false;message.textContent='Preview unavailable'
   };
   image.onerror=clear;
   previewStates.set(tile,{task,binding:row.binding,phase,image,stamp,notice,clear,next:0});
@@ -224,7 +224,7 @@ function browserPanel(){
     item(panel,'p','muted browserHelp',share.profile?'Forms pause for verification or review. Employers may receive filled details before you submit.':'Autofill profile sharing is off. You can still open forms manually.')
   }
   item(panel,'div','browserList');
-  item(panel,'p','muted browserHelp','Close a portal to park it. Hide Internships with ⌘H to keep drafts open. Quitting closes all forms.');
+  item(panel,'p','muted browserHelp','Close a window to park it. Moving a role out of Queue ends its session and may discard unsaved edits. Hide Internships with ⌘H to keep drafts open.');
   drawBrowser()
 }
 function drawBrowser(){
@@ -242,7 +242,7 @@ function drawBrowser(){
   const previous=new Map([...list.querySelectorAll('.browserRow')].map(box=>[box.dataset.task,box]));
   list.replaceChildren();
   if(universalBrowser&&phases.includes('outside'))
-    item(list,'p','browserHelp','Open the application and verify the site, employer and role. If they match, choose Allow autofill in the window toolbar when available.');
+    item(list,'p','browserHelp','If the employer form could not be reached, use the direct application link from the queue card.');
   const grid=phases.length?item(list,'div','browserGrid'):null;
   if(grid&&rows.some(r=>!browserLive[r.task_id]))item(list,'h3','browserPendingTitle','Not open');
   const drafts=rows.filter(r=>!r.reason&&r.status==='draft'&&!browserLive[r.task_id]);
@@ -285,9 +285,22 @@ window.browserPulse=async function(){
   if(!browserBridge||browserPolling)return;
   browserPolling=true;
   try{
-    const rows=browserRows(lastMirror);
+    const snapshot=lastMirror,rows=browserRows(snapshot);
     const active=Object.fromEntries(rows.map(r=>[r.task_id,r.binding]));
     const {sessions,requests}=await browserSend({action:'poll',board:feed.boardId,active});
+    // Only a saved queue can retire a task. Sharing off, storage failures and
+    // a changed profile on a still-queued task must leave its draft intact.
+    for(const task of Object.keys(sessions)){
+      if(!localQueue||boardReadFailed||!snapshot||snapshot!==lastMirror)break;
+      if(Object.hasOwn(active,task)||browserPending.has(task))continue;
+      browserPending.add(task);
+      try{
+        await browserSend({action:'end',task});
+        delete sessions[task]
+      }catch{
+        // A native dialog can block closing. Retry on the next poll.
+      }finally{browserPending.delete(task)}
+    }
     if(Object.keys(sessions).length!==Object.keys(browserLive).length||
        Object.entries(sessions).some(([task,phase])=>browserLive[task]!==phase)){
       browserLive=sessions;
