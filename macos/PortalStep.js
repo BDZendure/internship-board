@@ -144,6 +144,6 @@ if(missing||find('[aria-invalid=true],[role=alert]').length||
      const group=e.closest('section,fieldset,[role=group],div');
      const description=[e.getAttribute('aria-label'),e.labels?.[0]?.innerText,
        group?.querySelectorAll('input[type=file]').length===1?group.innerText:''].join(' ');
-     return !/auto[ -]?fill (?:your |the )?(?:application )?(?:from|with|using) (?:your )?(?:r[eé]sum[eé]|cv)/i.test(description)
+     return !/(?:auto[ -]?fill|import)\s+(?:(?:your|the)\s+)?(?:(?:application|profile)\s+)?(?:from|with|using)\s+(?:your\s+)?(?:r[eé]sum[eé]|cv)/i.test(description)
    }))return 'input';
 return buttons.some(e=>/^submit( application)?$/i.test(e.innerText.trim()))?'review':'input';

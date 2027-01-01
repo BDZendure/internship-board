@@ -383,7 +383,9 @@ const uploadPresent=block=>/[\p{L}\p{N}_-]\.pdf\b|remove file|delete file/iu.tes
 // Never borrow a sibling question's asterisk or attached filename.
 function uploadScope(e){
   const block=e.closest('.file-upload,[class*="file-upload"],[role=group],fieldset')||e.parentElement;
-  return block&&!block.matches('form,body')&&block.querySelectorAll('input[type=file]').length===1&&
+  // A section containing a replacement file card is not proof that its
+  // separate picker is filled. Only use a local upload widget as evidence.
+  return block&&!block.matches('form,body,section')&&block.querySelectorAll('input[type=file]').length===1&&
     ![...block.querySelectorAll('.file-upload')].some(g=>!g.contains(e))?block:null
 }
 const popupSelector='button[aria-haspopup=listbox],button[role=combobox],button[data-automation-id=selectWidget]';
@@ -765,6 +767,55 @@ function workdayReviewResume(){
   const label='Résumé';
   return {id:handle(heading,label,'file'),label,type:'file',required:false,filled:true,editable:false,invalid:false}
 }
+// Oracle replaces the required picker with a document card. Count only the
+// board's fixed filename in the supporting-documents section, never an import.
+function oracleResumeReceipt(fields){
+  if(!boundPosting||!location.hostname.endsWith('.oraclecloud.com')||
+     !location.pathname.startsWith('/hcmUI/CandidateExperience/')||
+     fields.some(f=>f.type==='file'&&!/import|autofill/i.test(f.label)&&/r[eé]sum[eé]|\bcv\b/i.test(f.label)))return;
+  const headings=find('h1,h2,h3,h4,h5,h6,[role=heading]');
+  const titles=headings.filter(e=>/^Supporting Documents(?: and URLs)?$/i.test(text(e)));
+  if(titles.length!==1)return;
+  const title=titles[0],next=headings[headings.indexOf(title)+1];
+  let section=title.closest('section,fieldset,[role=region]');
+  if(!section){
+    section=title.parentElement;
+    while(section&&text(section)===text(title))section=section.parentElement
+  }
+  if(!section||section.matches('body,html,main,form'))return;
+  const inSection=e=>(title.compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+    (!next||(next.compareDocumentPosition(e)&Node.DOCUMENT_POSITION_PRECEDING));
+  const captions=e=>[text(e),e.title,e.getAttribute('aria-label')].map(clean).filter(Boolean);
+  const removal=/^(?:remove|delete)(?: (?:uploaded |attached )?(?:file|attachment|document|r[eé]sum[eé]|cv))?(?::? ["']?Resume\.pdf["']?)?$/i;
+  const unrelated=/\b(?:uploading|pending|failed|errors?|processing|rejected|removed|import|autofill|cover letter|transcript)\b/i;
+  const invalid='[role=alert],[aria-busy=true],[aria-invalid=true]';
+  const cards=new Set();
+  for(const button of find('button,[role=button],a',section).filter(inSection)){
+    const actions=captions(button).filter(s=>/\b(remove|delete)\b/i.test(s));
+    if(!actions.length||!actions.every(s=>removal.test(s))||button.closest(invalid))continue;
+    let card;
+    // Check the surrounding field even when the inner card looks complete.
+    for(let box=button.parentElement;box&&box!==section&&inSection(box);box=box.parentElement){
+      if(box.querySelector('input[type=file],h1,h2,h3,h4,h5,h6,[role=heading]'))break;
+      const own=Array.from(box.childNodes).filter(n=>n.nodeType===Node.TEXT_NODE).map(text);
+      if(card){
+        // The next wrapper may also contain a separate cover-letter picker.
+        const context=[box.title,box.getAttribute('aria-label'),described(box),...own,
+          ...find(':scope > label,:scope > legend,:scope > [role=status]',box).map(text)];
+        if(context.some(s=>unrelated.test(s))||find(':scope > [role=alert]',box).length){card=null;break}
+        continue
+      }
+      const labels=[...captions(box),...own,...find('*',box).flatMap(captions)];
+      if(labels.some(s=>unrelated.test(s))||find(invalid,box).length)break;
+      if(labels.some(s=>/^Resume\.pdf(?:\s+\(?\d+(?:\.\d+)?\s*(?:[KM]B|bytes)\)?)?$/i.test(s))||actions.some(s=>/Resume\.pdf["']?$/i.test(s)))card=box;
+      // A removal control for another file cannot prove a sibling upload.
+      else if(labels.some(s=>/\.(?:pdf|docx?)\b/i.test(s)))break
+    }
+    if(card)cards.add(card)
+  }
+  if(cards.size===1)return {id:handle([...cards][0],'Résumé','file'),label:'Résumé',type:'file',
+    required:true,filled:true,editable:false,invalid:false}
+}
 if(command.action==='inspect'){
   const pending=terms.filter(t=>!t.field.filled);
   if(pending.length){
@@ -777,6 +828,8 @@ if(command.action==='inspect'){
     globalThis.__internshipPrivacy=privacy
   }
   const fields=rows.map(r=>r.field);
+  const receipt=oracleResumeReceipt(fields);
+  if(receipt)fields.push(receipt);
   if(step==='My Experience'&&!fields.some(f=>f.type==='file'&&/r[eé]sum[eé]/i.test(f.label))){
     const sections=find('[data-automation-id="resumeSection"],[data-automation-id="resumeUpload"]');
     if(sections.length===1){

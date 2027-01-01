@@ -107,4 +107,26 @@ for(const mutate of [
  d=>{d.defaultView.history.replaceState({},'','/appian/jobs/999')},
  d=>{const old=d.getElementById('question_1');old.replaceWith(old.cloneNode())}
 ])attach({mutate});
+// Oracle offers a profile import in addition to the actual upload fields.
+const importer='<div><input id="file1" type=file aria-label="Import your profile from resume"></div>';
+const requiredResume='<div><input id="file2" type=file aria-label="Upload Resume" required></div>';
+const optional='<div><input id="file3" type=file aria-label="Upload Cover Letter"></div>'+
+ '<div><input id="file4" type=file aria-label="Upload Attachment"></div>';
+const oracle={kind:'resume',html:importer+requiredResume+optional};
+attach({...oracle,target:'file2'});
+attach({...oracle,html:oracle.html.replaceAll('type=file','type=file hidden'),target:'file2'});
+attach({...oracle,html:importer+optional});
+attach({...oracle,html:optional.replace('file4','resume_attachment')});
+attach({...oracle,html:requiredResume.replace('Upload Resume','Upload Attachment (Resume)'),target:'file2'});
+attach({...oracle,html:importer.replace('Import your profile','Autofill')});
+attach({...oracle,html:upload('parser','Import your profile from résumé')+requiredResume,target:'file2'});
+attach({...oracle,html:'<section><h3>Import your profile from CV</h3><input type=file></section>'});
+attach({...oracle,html:oracle.html+requiredResume.replace('file2','file5').replace('required','')});
+attach({...oracle,prepare:d=>{d.getElementById('file2').files=[{name:'existing.pdf'}]}});
+attach({...oracle,prepare:d=>{d.getElementById('file2').parentElement.append('existing.pdf')}});
+for(const mutate of [
+ d=>d.getElementById('file2').setAttribute('aria-label','Import your profile from resume'),
+ d=>d.getElementById('file4').setAttribute('aria-label','Upload Resume'),
+ d=>{d.getElementById('file2').files=[{name:'existing.pdf'}]}
+])attach({...oracle,mutate});
 console.log('PASS separate résumé and transcript fields, existing files, ambiguous targets, navigation and changed controls.');

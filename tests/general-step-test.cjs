@@ -27,6 +27,8 @@ assert.deepEqual(fixture({markup:'<form action="https://other.example.com">'+for
 assert.deepEqual(fixture({markup:'<a href="/posting/apply">Apply</a>'}),['input','']);
 assert.deepEqual(fixture({role:'Step two'}),['review','test@example.com']);
 assert.deepEqual(fixture({markup:'<input type=file hidden aria-label="Autofill from resume">'+form}),['review','test@example.com']);
+assert.deepEqual(fixture({markup:'<input type=file hidden aria-label="Import your profile from resume">'+form}),['review','test@example.com']);
+assert.deepEqual(fixture({markup:'<input type=file hidden required aria-label="Import your profile from resume">'+form}),['input','test@example.com']);
 assert.deepEqual(fixture({markup:'<input type=file required hidden aria-label="Resume">'+form}),['input','test@example.com']);
 assert.deepEqual(fixture({markup:'<input type=radio name=question required checked><input type=radio name=question required>'+form}),['review','test@example.com']);
 console.log('PASS platform-independent autofill, optional résumé parser, exact page and no automatic navigation.');
