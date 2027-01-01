@@ -149,8 +149,8 @@ const workdayPage=!generic&&/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(locat
 const stageNames=['My Information','My Experience','Application Questions','Voluntary Disclosures','Self Identify','Review','Take Assessment'];
 const stages=workdayPage?find('h1,h2,h3,[role=heading]').map(text).filter(t=>stageNames.includes(t)):[];
 const step=stages.length===1?stages[0]:'';
-const safeButton=el=>visible(el)&&safeForm(el)&&
-  (el.matches('button[type=button]')||el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form'))&&
+const safeButton=(el,entry=false)=>visible(el)&&safeForm(el)&&
+  (entry===true&&el.tagName==='BUTTON'&&el.type==='submit'||el.matches('button[type=button]')||el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form'))&&
   !el.matches(':disabled,[formaction],[formmethod],[formtarget],[formnovalidate],[popovertarget]')&&
   !el.closest('a,label,[aria-disabled=true],[onclick],[onmousedown],[onpointerdown]')&&
   !el.parentElement?.closest('button,[role=button]')&&!el.querySelector('button,a,input,[role=button]')&&
@@ -186,6 +186,75 @@ function selectedWorkMonth(){
     [date.month.slice(0,3),date.month.split(' ')[0],date.month,''].includes(text(b)));
   if(matches.length===1)return {...date,kind:'confirm_work_month',el:matches[0]}
 }
+// A one-page application can show the final Submit beside local row controls.
+// Match both the explicit action and a distinct heading in its own section.
+const historySections=[];
+function applicationHistoryControls(){
+  if(!boundPosting||workdayPage)return [];
+  const headings='h1,h2,h3,h4,h5,h6,legend,[role=heading]';
+  const targets=[];
+  for(const [kind,section,action] of [
+    ['add_education',/^education$/i,/^add (?:another )?education$/i],
+    ['add_experience',/^(?:work )?experience$/i,/^add (?:another )?(?:work )?experience$/i]
+  ]){
+    const buttons=find('button,[role=button]').filter(el=>action.test(text(el)));
+    if(buttons.length!==1)continue;
+    const el=buttons[0],label=clean(el.getAttribute('aria-label'));
+    const report={kind,button:el.tagName==='BUTTON'?el.type:'custom',state:'unverified'};
+    historySections.push(report);
+    if(el.form&&report.button==='submit'){
+      report.state='editing';
+      report.localForm=find('button,input[type=submit]',el.form).filter(b=>b.type==='submit').length===1&&
+        !find('input[type=file]',el.form).length;
+      report.fields=find('input:not([type=hidden]),textarea,select',el.form).length;
+      report.cancel=find('button',el.form).some(b=>/^cancel$/i.test(text(b)));
+      report.samePage=formAction(el)===location.href
+    }
+    const oracleEntry=report.button==='submit'&&report.samePage&&report.cancel&&
+      location.hostname.endsWith('.oraclecloud.com')&&location.pathname.startsWith('/hcmUI/CandidateExperience/');
+    if(!safeButton(el,oracleEntry)||el.matches('[aria-labelledby],[form],[onmouseup],[onkeydown]')||el.closest('[inert],nav,header,[role=search]')||
+       (label&&!action.test(label))||sensitive.test(words([el.title,el.getAttribute('aria-description'),described(el),el.id,el.name].join(' '))))continue;
+    const region=el.closest('section,fieldset,[role=group],[role=region]');
+    for(let node=el.parentElement;node&&node!==document.body&&node.tagName!=='FORM';node=node.parentElement){
+      const titles=find(headings,node).filter(h=>!h.closest('button'));
+      if(titles.length){
+        if(titles.length===1&&section.test(text(titles[0]))&&
+           (titles[0].compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING)){
+          const inputs=find('input:not([type=hidden]),select,textarea',node);
+          report.state=inputs.length?'editing':'new';
+          if(!inputs.length){
+            if(!oracleEntry)targets.push({el,kind,section:text(titles[0]),local:true});
+            break
+          }
+          // Some single-page portals put every row editor and the final Submit
+          // in one form. A row click may run its handler, never the form action.
+          const fieldNames=inputs.map(e=>labelOf(e).replace(/\*/g,'').trim());
+          const expected=kind==='add_education'?[/^degree$/i,/^major$/i,/^school$/i]:
+            [/^(?:employer(?: name)?|company(?: name)?)$/i,/^(?:job title|title|position)$/i,/^start date/i];
+          const cancel=find('button',node).filter(b=>/^cancel$/i.test(text(b)));
+          const finals=find('button,input[type=submit]').filter(b=>/^submit(?: application)?$/i.test(text(b)||b.value));
+          report.fields=inputs.length;
+          report.distinct=finals.length===1&&!node.contains(finals[0]);
+          report.cancel=cancel.length===1;
+          report.recognized=expected.every(regex=>fieldNames.some(n=>regex.test(n)));
+          if(!report.distinct||!report.cancel||!report.recognized||!oracleEntry||
+             el.closest('form')!==el.form||finals[0].form!==el.form||
+             find('input[type=file],input[type=password],[aria-invalid=true],[aria-busy=true],[aria-expanded=true]',node).length||
+             fieldNames.some(n=>sensitive.test(words(n)))||
+             inputs.some(e=>e.form!==el.form||e.matches(':invalid')||
+               (e.required||e.getAttribute('aria-required')==='true')&&!e.value.trim()||
+               (state.unconfirmed?.has(e)&&!confirmedChoice(e,state.unconfirmed.get(e)))||
+               (e.value&&state.queries.get(e)===e.value)))break;
+          targets.push({el,kind,section:text(titles[0]),local:true,stage:'entry',
+            proof:inputs.map(e=>[e.id,e.name,e.value,e.checked])});
+        }
+        break
+      }
+      if(node===region)break
+    }
+  }
+  return targets
+}
 // Only offer fixed, non-submitting controls for the current document.
 function availableControls(){
   const selected=selectedWorkMonth();
@@ -200,7 +269,8 @@ function availableControls(){
       !region.querySelector('input,form,textarea,select')
   });
   if(cookies.length===1)return [{kind:'decline_cookies',el:cookies[0]}];
-  if(dialogs.length||step!=='My Experience')return [];
+  if(dialogs.length)return [];
+  if(step!=='My Experience')return applicationHistoryControls();
   const controls=workDates();
   for(const [name,kind] of [['Work Experience','add_experience'],['Education','add_education']]){
     const groups=find('h3,h4,h5,[role=heading]').filter(h=>text(h)===name);
@@ -213,7 +283,7 @@ function availableControls(){
   }
   return controls
 }
-const controls=availableControls().map(c=>({...c,id:handle(c.el,c.kind,'control',[text(c.el),step,c.section,c.month])}));
+const controls=availableControls().map(c=>({...c,id:handle(c.el,c.kind,'control',[text(c.el),step,c.section,c.month,c.stage,c.proof])}));
 if(command.action==='interact'){
   const c=controls.find(x=>x.id===command.field);
   if(!c||!here()||Object.keys(command).length!==2||!priorControls||priorControls.expires<Date.now()||
@@ -221,11 +291,18 @@ if(command.action==='interact'){
   if(c.kind==='open_work_calendar'){
     globalThis.__internshipCalendar={...c,expires:Date.now()+30000,url:location.href,previous:find('button')};
   }
-  c.el.click();
+  const preventSubmit=event=>{event.preventDefault();event.stopImmediatePropagation()};
+  if(c.local)window.addEventListener('submit',preventSubmit,true);
+  const preventDefault=event=>{if(event.target===c.el)event.preventDefault()};
+  if(c.stage==='entry')window.addEventListener('click',preventDefault,true);
+  try{c.el.click()}finally{
+    window.removeEventListener('click',preventDefault,true);
+    window.removeEventListener('submit',preventSubmit,true)
+  }
   return {status:'ok',performed:c.kind}
 }
 const controlList=()=>{globalThis.__internshipControls={entries:controls,expires:Date.now()+60000};
-  return controls.map(({kind,id,section})=>section?{kind,id,section}:{kind,id})};
+  return controls.map(({kind,id,section,stage})=>({kind,id,...section&&{section},...stage&&{stage}}))};
 const confirmMonth=controls.some(c=>c.kind==='confirm_work_month');
 if(confirmMonth||controls.some(c=>c.kind==='decline_cookies')){
   const result=fail(confirmMonth?'work_calendar':'optional_cookies');
@@ -849,16 +926,40 @@ if(command.action==='inspect'){
     fields.push({id:handle(block,label,'file'),label,type:'file',required:block.getAttribute('aria-required')==='true',
       filled:uploadPresent(block),editable:false,invalid:block.getAttribute('aria-invalid')==='true'})
   }
-  const submitVisible=find('button,input[type=submit]').some(e=>/^submit( application)?$/i.test(text(e)||e.value));
-  const errors=Number(truncated)+fields.filter(f=>f.invalid).length+find('.error-message,[role=alert]').filter(e=>text(e)).length;
+  const submitVisible=!historySections.some(s=>s.state==='editing')&&find('button,input[type=submit]').some(e=>/^submit( application)?$/i.test(text(e)||e.value));
+  const alerts=find('.error-message,[role=alert]').filter(e=>{
+    const message=text(e);
+    if(!message)return false;
+    if(!boundPosting||!location.hostname.endsWith('.oraclecloud.com')||!location.pathname.startsWith('/hcmUI/CandidateExperience/')||
+       e.matches('.error-message')||e.closest('[aria-invalid=true]')||e.id&&rows.some(r=>
+         [r.el.getAttribute('aria-describedby'),r.el.getAttribute('aria-errormessage')].some(ids=>ids?.split(/\s+/).includes(e.id))))return true;
+    const rect=e.getBoundingClientRect();
+    if(!e.closest('[aria-hidden=true]')&&rect.width>1&&rect.height>1)return true;
+    // A live region announces a completed local save. Never suppress a
+    // field error, a visible alert or a message containing additional text.
+    if(/^Saved$/i.test(message))return false;
+    return !/^(?:the )?(?:work )?(?:education|experience)(?: entry| item| record)? (?:was |has been )?(?:successfully )?(?:added|saved)(?: successfully)?[.!]?$/i.test(message)
+  });
+  const errors=Number(truncated)+fields.filter(f=>f.invalid).length+alerts.length;
   const result={status:'ok',fields,submitVisible,errors};
+  if(alerts.length)result.alerts=alerts.slice(0,8).map(e=>{
+    const content=text(e);
+    const category=[['date',/\b(?:date|month|year|acquired)\b/i],['file',/pdf|file|upload|document/i],
+      ['history',/experience|education|employer|school/i],['required',/required|mandatory/i],['saved',/success|saved|added/i],
+      ['validation',/field|invalid|error|failed|missing/i],['location',/address|city|country/i],['options',/option|choice|selected|suggestion|result/i],
+      ['account',/sign in|code|email|verification/i]].find(([,re])=>re.test(content))?.[0]||'unknown';
+    const box=e.getBoundingClientRect();
+    return {category,hidden:!!e.closest('[aria-hidden=true]')||box.width<=1||box.height<=1,
+      error:e.matches('.error-message'),linked:!!e.id&&rows.some(r=>[r.el.getAttribute('aria-describedby'),r.el.getAttribute('aria-errormessage')].some(ids=>ids?.split(/\s+/).includes(e.id)))};
+  });
   if(identity?.fill){
     globalThis.__internshipDisabilityIdentity={anchor:identity.anchor,fields:identity.fields,
       fingerprint:identity.fingerprint,session:identitySession,expires:Date.now()+60000};
     result.disabilityIdentity=true
   }
   if(step)result.step=step;
-  if(controls.length&&!truncated&&!submitVisible)result.controls=controlList();
+  if(historySections.length)result.history=historySections;
+  if(controls.length&&!truncated&&(!submitVisible||controls.every(c=>c.local)))result.controls=controlList();
   if(submitVisible&&!errors&&!fields.length){
     const receipt=workdayReviewResume();
     if(typeof receipt==='string')result.reviewCheck=receipt;
