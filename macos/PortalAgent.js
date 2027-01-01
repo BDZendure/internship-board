@@ -245,6 +245,33 @@ if(confirmMonth||controls.some(c=>c.kind==='decline_cookies')){
   return result
 }
 if(dialogs.length)return fail('open_dialog');
+// The native app runs this check on both sides of a private viewport capture.
+// No field values, URLs, page text or credentials are returned by the guard.
+if(command.action==='snapshot'){
+  if(Object.keys(command).length!==1||typeof expectedHref!=='string'||!here()||
+     find('iframe').some(challengeFrame)||
+     find('object,embed,video,canvas,input[autocomplete^="cc-"],[autocomplete~="new-password"]').length||
+     find('input,textarea,[contenteditable=true]').some(e=>
+       /password|passcode|one.time|verification.code|security.code|\botp\b|\bpin\b|\bssn\b|credit.card|social.security|bank.account/i.test(
+         [e.name,e.id,e.placeholder,e.getAttribute('aria-label'),...Array.from(e.labels||[],text)].join(' ')))||
+     /(?:^|\/)(?:login|auth|signin|register|verify|password|otp)(?:[/?#]|$)/i.test(location.pathname)||
+     /\b(?:enter|type|sent|receive|send|resend)\b.{0,45}\b(?:code|password|passcode|otp)\b/i.test(body))
+    return fail('private_screen');
+  // Send normalized rectangles only to the native encoder. Never change
+  // focus, edit the page or reveal the contents of an input to this action.
+  const masks=[];
+  if(!innerWidth||!innerHeight)return fail('viewport_unavailable');
+  for(const node of find('input,textarea,select,[role=textbox],[role=combobox],[role=listbox],[role=option],[role=checkbox],[role=radio],[contenteditable]:not([contenteditable=false]),.file-upload')){
+    const r=node.getBoundingClientRect();
+    if(r.right<=0||r.bottom<=0||r.left>=innerWidth||r.top>=innerHeight)continue;
+    const box=[Math.max(0,r.left-4)/innerWidth,Math.max(0,r.top-4)/innerHeight,
+      Math.min(innerWidth,r.right+4)/innerWidth,Math.min(innerHeight,r.bottom+4)/innerHeight];
+    if(!box.every(Number.isFinite)||masks.length>=200)return fail('viewport_unavailable');
+    masks.push(box);
+  }
+  return {status:'ok',capture:true,masks,viewport:[innerWidth,innerHeight,scrollX,scrollY]}
+}
+
 const radios=[...document.querySelectorAll('input[type=radio]')];
 const ashby=location.origin==='https://jobs.ashbyhq.com'&&!generic&&
   /^\/[-a-z0-9_.]+\/[a-z0-9-]+(?:\/application)?\/?$/i.test(location.pathname);
@@ -556,28 +583,46 @@ if(acknowledging&&(!privacy||Object.keys(command).length!==2||command.field!==pr
     priorPrivacy.pending||priorPrivacy.expires<Date.now()))return fail('inspect_again');
 // Navigation is a single-use capability for the exact observed control.
 // No caller-provided selector, script, URL, or arbitrary button label.
-function advanceTarget(){
-  if(truncated||rows.some(({field})=>field.invalid||field.required&&!field.filled)||
-     find('.error-message,[role=alert]').some(e=>text(e))||
-     [...headings,...find('p').map(text)].some(h=>/^review (?:your )?application\b/i.test(h))||
-     /(?:by|when you) (?:click(?:ing)?|select(?:ing)?|press(?:ing)?|continu(?:e|ing)|proceed(?:ing)?).{0,100}(?:agree|accept|consent|submit|send|certify)/i.test(body))return;
+function advanceTarget(info={}){
+  const controls=find('button,a[href],input[type=submit],input[type=button],[role=button],[role=tab]');
+  const caption=e=>text(e)||(e.tagName==='INPUT'?clean(e.value):'')||clean(e.getAttribute('aria-label'));
+  const enabled=e=>!e.matches(':disabled,[disabled],[aria-disabled=true],[aria-selected=true]')&&!e.closest('[inert],[aria-disabled=true]');
+  const apply=/^apply(?: now| (?:for|to) (?:this )?(?:job|position|role))?$/i;
+  const forward=/^(?:next(?: step)?|continue(?: to (?:the )?application)?|proceed(?: to (?:the )?application)?)$/i;
+  const finalLabel=/^(?:submit|send application|finish|complete application|confirm application|apply and submit|one.click apply)\b/i;
+  const likely=/^(?:apply|application|next|continue|proceed|save and continue|submit|send application|finish|complete application|confirm application|(?:log|sign) in to apply)\b/i;
+  const labels=controls.filter(e=>likely.test(caption(e)));
+  // Keep the report small and return only navigation vocabulary. Never echo
+  // an arbitrary DOM label, destination, query parameter or input value.
+  info.controls=labels.slice(0,8).map(e=>{
+    const label=caption(e);
+    const known=apply.test(label)||forward.test(label)||/^(application|save and continue|submit(?: application)?|finish|(?:sign|log) in to apply)$/i.test(label);
+    return {label:known?label:'Other',enabled:enabled(e),
+      kind:e.tagName==='A'?'link':e.type==='submit'?'submit':e.matches('div,span')?'custom':'button'}
+  });
+  const stop=reason=>{info.reason=reason};
+  if(controls.some(e=>finalLabel.test(caption(e))||finalLabel.test(clean(e.getAttribute('aria-label')))))return stop('final_action');
+  if(truncated)return stop('truncated');
+  if(rows.some(({field})=>field.invalid||field.required&&!field.filled))return stop('incomplete');
+  if(find('.error-message,[role=alert]').some(e=>text(e)))return stop('page_alert');
+  if([...headings,...find('p').map(text)].some(h=>/^(?:review (?:your )?application|review (?:and|&) submit|final review)\b/i.test(h)))return stop('review');
+  if(/(?:by|when you) (?:click(?:ing)?|select(?:ing)?|press(?:ing)?|continu(?:e|ing)|proceed(?:ing)?).{0,100}(?:agree|accept|consent|submit|send|certify|acknowledge|attest)/i.test(body))return stop('consent');
   const accepted=terms.filter(t=>t.field.filled&&acceptedTerms.get(t.el)?.session===termsSession&&
     acceptedTerms.get(t.el)?.signature===t.signature);
   const disclosures=step==='Voluntary Disclosures'&&accepted.length>0;
   if(workdayPage&&stages.some(s=>['Review','Self Identify','Take Assessment'].includes(s)||
-     s==='Voluntary Disclosures'&&!disclosures))return;
+     s==='Voluntary Disclosures'&&!disclosures))return stop('manual_step');
   let remaining=body;
   for(const t of accepted)remaining=remaining.replace(t.labels[0],' ');
-  const controls=find('button,a[href],input[type=submit],input[type=button],[role=button],[role=tab]');
-  const caption=e=>text(e)||(e.tagName==='INPUT'?clean(e.value):'');
-  if(controls.some(e=>/^(?:submit|send application|finish|complete application|confirm application)\b/i.test(caption(e))))return;
   const saveStep=e=>(disclosures||['My Information','My Experience','Application Questions'].includes(step))&&
     /^Save and Continue$/i.test(caption(e))&&safeButton(e)&&
     ['bottom-navigation-next-button','pageFooterNextButton'].includes(e.dataset.automationId)&&
     !find('[aria-invalid=true],[aria-busy=true],button[aria-expanded=true],input[type=checkbox][required]:not(:checked)').length&&
     !/\b(?:i (?:certify|agree|accept|acknowledge|consent|attest|authorize|have read)|under penalty|electronic signature)\b/i.test(remaining);
-  let candidates=controls.filter(e=>(!disclosures&&/^(?:apply(?: now| for this job)?|application|next(?: step)?)$/i.test(caption(e))||saveStep(e))&&
-    !e.matches(':disabled,[aria-disabled=true],[aria-selected=true]'));
+  const recognized=labels.filter(e=>(!disclosures&&(apply.test(caption(e))||forward.test(caption(e))||
+    /^application$/i.test(caption(e))))||saveStep(e));
+  let candidates=recognized.filter(enabled);
+  if(!candidates.length)return stop(recognized.length?'disabled':labels.length?'unsupported_label':'no_navigation');
   // Ashby can have both a tab and a footer link to the very same application.
   // Only allow a displayed link to this exact job's application route.
   const ashbyOverview=ashby&&!/\/application\/?$/.test(location.pathname)&&!rows.length;
@@ -586,35 +631,67 @@ function advanceTarget(){
     const links=candidates.filter(e=>e.tagName==='A'&&e.href===dest&&
       /^(?:application|apply|apply for this job|apply now)$/i.test(caption(e)));
     if(links.length)candidates=[links.find(e=>/^application$/i.test(caption(e)))||links[0]];
-    else if(candidates.some(e=>e.tagName==='A'))return
+    else if(candidates.some(e=>e.tagName==='A'))return stop('unsafe_destination')
   }
-  if(candidates.length!==1)return;
-  const el=candidates[0],label=caption(el);
-  const next=/^next/i.test(label)||saveStep(el);
-  if(!safeForm(el)||el.closest('[aria-disabled=true],label,[role=search],[onclick],[onmousedown]')||
-     el.matches('[formaction],[formmethod],[formtarget],[download],[ping]')||
-     el.parentElement?.closest('a,button,[role=button]')||
-     (/^application$/i.test(label)&&!el.matches('[role=tab]')&&!(ashbyOverview&&el.tagName==='A'))||
-     (!next&&rows.some(r=>visible(r.el))))return;
-  const details=[el.id,el.name,el.title,el.getAttribute('aria-label'),described(el),el.value].join(' ');
-  const final=/\b(submit|send|apply now and|finish|finalize|complete|confirm|accept|sign|register|create account|delete|withdraw|one click)\b/i;
-  if(sensitive.test(words(details))||final.test(words(details)))return;
-  if(el.tagName==='A'){
-    if(el.protocol!=='https:'||el.username||el.password||el.port||!/\.[a-z]{2,63}$/.test(el.hostname)||
-       /(^|\.)(?:localhost|local|internal|home\.arpa)$/.test(el.hostname)||
-       (el.target&&!/^_(self|blank)$/i.test(el.target))||el.href===location.href||
-       (next&&(el.origin!==location.origin||!/(?:\/next|\/step|\/application\/\d)/i.test(el.pathname))))return;
-    try{if(final.test(words(decodeURIComponent(el.pathname+el.search+el.hash))))return}catch{return}
-  }else if(!el.matches('button[type=button],input[type=button]')&&
-           !(el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form')))return;
-  const signature=JSON.stringify([location.href,headings,step,label,el.href,formAction(el),details,rows.map(r=>[r.field.id,r.field.filled])]);
-  return {el,label,signature}
+  // Sticky and inline Apply links can refer to the same application. Two
+  // JavaScript callbacks with the same caption are not equivalent evidence.
+  if(candidates.length>1&&candidates.every(e=>e.tagName==='A'&&apply.test(caption(e))&&
+     e.href===candidates[0].href&&!e.matches('[onclick],[onmousedown],[download],[ping],[formaction]'))){
+    candidates=[candidates[0]];
+  }
+  if(candidates.length>1&&(candidates.length>4||rows.length||!headings.some(h=>norm(h).includes(norm(role)))||
+     !candidates.every(e=>apply.test(caption(e))&&norm(caption(e))===norm(caption(candidates[0]))&&
+        e.matches('button,div[role=button],span[role=button]')&&!e.closest('form'))))return stop('ambiguous');
+  const targetFor=el=>{
+    const label=caption(el);
+    const next=forward.test(label)||saveStep(el);
+    if(/^(continue|proceed)/i.test(label)&&
+       (/\b(?:i (?:certify|agree|accept|acknowledge|consent|attest|authorize|have read)|under penalty|electronic signature)\b/i.test(remaining)||
+        find('[aria-busy=true],input[type=checkbox][required]:not(:checked)').length))return stop('consent');
+    if(!safeForm(el)||el.closest('[aria-disabled=true],label,[role=search],[onclick],[onmousedown]')||
+       el.matches('[formaction],[formmethod],[formtarget],[download],[ping]')||
+       el.parentElement?.closest('a,button,[role=button]')||
+       (/^application$/i.test(label)&&!el.matches('[role=tab]')&&!(ashbyOverview&&el.tagName==='A'))||
+       (!next&&rows.some(r=>visible(r.el))))return stop('unsafe_control');
+    const details=[el.id,el.name,el.title,el.getAttribute('aria-label'),described(el),el.value].join(' ');
+    const final=/\b(submit|send|apply now and|finish|finalize|complete|confirm|accept|sign|register|create account|delete|withdraw|one click)\b/i;
+    if(sensitive.test(words(details))||final.test(words(details)))return stop('unsafe_control');
+    if(el.tagName==='A'){
+      if(el.protocol!=='https:'||el.username||el.password||el.port||!/\.[a-z]{2,63}$/.test(el.hostname)||
+         /(^|\.)(?:localhost|local|internal|home\.arpa)$/.test(el.hostname)||
+         (el.target&&!/^_(self|blank)$/i.test(el.target))||el.href===location.href||
+         (next&&(el.origin!==location.origin||!/(?:\/next|\/step|\/application\/\d)/i.test(el.pathname))))return stop('unsafe_destination');
+      try{if(final.test(words(decodeURIComponent(el.pathname+el.search+el.hash))))return stop('unsafe_destination')}catch{return stop('unsafe_destination')}
+    }else if(el.matches('div[role=button],span[role=button]')){
+      if(el.closest('[contenteditable=true]')||el.matches('[form],[type],[href],[aria-haspopup]')||
+         el.querySelector('button,input,textarea,select,a,[role=button],[contenteditable=true]'))return stop('unsafe_control');
+    }else if(!el.matches('button[type=button],input[type=button]')&&
+             !(el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form')))return stop('submit_capable');
+    const signature=JSON.stringify([location.href,headings,step,label,el.href,formAction(el),details,rows.map(r=>[r.field.id,r.field.filled])]);
+    return {el,label,signature,expires:Date.now()+60000}
+  };
+  if(candidates.length===1)return targetFor(candidates[0]);
+  const options=candidates.map(targetFor);
+  if(options.some(o=>!o))return;
+  const group=options.map(o=>o.signature);
+  const choices=options.map(({el,label},index)=>{
+    const rect=el.getBoundingClientRect();
+    const position=rect.bottom<=0?'above':rect.top>=innerHeight?'below':rect.top<innerHeight/2?'upper':'lower';
+    return {label,index,position}
+  });
+  return {options:options.map((o,i)=>({...o,signature:JSON.stringify([group,i,choices])})),choices}
 }
 if(command.action==='advance'){
-  const next=advanceTarget();
-  if(Object.keys(command).length!==1||!next||priorAdvance?.el!==next.el||priorAdvance.signature!==next.signature||!here())
+  const observed=advanceTarget();
+  const index=priorAdvance?.choices?.findIndex(c=>c.id===command.field);
+  const next=observed?.options?observed.options[index]:observed;
+  const previous=priorAdvance?.options?priorAdvance.options[index]:priorAdvance;
+  if(!next||!previous||Object.keys(command).length!==(observed.options?2:1)||
+     previous.el!==next.el||previous.expires<Date.now()||previous.signature!==next.signature||!here())
     return fail('inspect_again');
-  next.el.click();
+  const stopSubmit=event=>event.preventDefault();
+  window.addEventListener('submit',stopSubmit,true);
+  try{next.el.click()}finally{window.removeEventListener('submit',stopSubmit,true)}
   return {status:'ok',advanced:true}
 }
 // Workday replaces the file input with a read-only upload receipt at
@@ -702,10 +779,19 @@ if(command.action==='inspect'){
     else if(receipt)fields.push(receipt)
   }
   if(truncated)result.truncated=true;
-  const next=!errors&&!submitVisible&&advanceTarget();
+  const navigation={};
+  const candidate=advanceTarget(navigation);
+  const next=!errors&&!submitVisible&&candidate;
+  if(!next&&!navigation.reason)navigation.reason=submitVisible?'final_action':'validation_error';
+  result.navigation=navigation;
   if(next){
     globalThis.__internshipAdvance=next;
-    result.advance=next.label
+    if(next.options){
+      next.choices.forEach(c=>{
+        c.id='f0-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
+      });
+      navigation.choices=next.choices
+    }else result.advance=next.label
   }
   return result
 }

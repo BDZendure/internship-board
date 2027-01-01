@@ -155,7 +155,7 @@
     NSString *key=request[@"task"],*action=request[@"action"];
     if(![key isKindOfClass:NSString.class]||key.length!=32||
        [key rangeOfString:@"[^0-9a-f]" options:NSRegularExpressionSearch].location!=NSNotFound||
-       ![@[@"claim",@"inspect",@"fill",@"options",@"advance",@"interact",@"acknowledge_privacy",@"accept_terms",@"fill_disability_identity",@"attach",@"attach_transcript",@"handoff",@"sign_in",@"create_account"] containsObject:action]||
+       ![@[@"claim",@"inspect",@"snapshot",@"fill",@"options",@"advance",@"interact",@"acknowledge_privacy",@"accept_terms",@"fill_disability_identity",@"attach",@"attach_transcript",@"handoff",@"sign_in",@"create_account"] containsObject:action]||
        ![self.web.URL isEqual:self.board]){
         done(@{@"status":@"invalid_request"});return;
     }
@@ -164,9 +164,9 @@
     BOOL terms=[action isEqual:@"accept_terms"];
     BOOL identity=[action isEqual:@"fill_disability_identity"];
     BOOL control=[action isEqual:@"interact"]||terms;
-    if(privacy||control||identity||account||[action isEqual:@"advance"]||[action isEqual:@"attach_transcript"]||[action isEqual:@"attach"]){
+    if(privacy||control||identity||account||[action isEqual:@"snapshot"]||[action isEqual:@"advance"]||[action isEqual:@"attach_transcript"]||[action isEqual:@"attach"]){
         NSSet *keys=[NSSet setWithArray:@[@"id",@"board",@"task",@"url",@"company",@"role",@"session",@"action"]];
-        if(privacy||control){
+        if(privacy||control||([action isEqual:@"advance"]&&request[@"field"])){
             if(![request[@"field"] isKindOfClass:NSString.class]||[request[@"field"] length]>80||
                [request[@"field"] rangeOfString:@"^f[0-9]+-[0-9a-f]{24}$" options:NSRegularExpressionSearch].location==NSNotFound){
                 done(@{@"status":@"invalid_request"});return;
@@ -180,7 +180,9 @@
     BOOL claim=[action isEqual:@"claim"];
     BrowserSession *prior=self.sessions[key];
     if((claim&&prior.agentID)||(!claim&&![prior.agentID isEqual:request[@"session"]])){
-        done(@{@"status":claim?@"busy":@"expired"});return;
+        if(claim)done(@{@"status":@"busy"});
+        else done(@{@"status":@"expired",@"reason":prior?@"session_released":@"window_closed",@"phase":prior.phase?:@"unavailable"});
+        return;
     }
     NSUInteger epoch=prior.epoch;
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;

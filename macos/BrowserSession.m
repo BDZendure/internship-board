@@ -8,7 +8,8 @@
 @property(nonatomic) BOOL previewPending,observingAddress;
 @property(nonatomic) NSUInteger epoch;
 @property(nonatomic,copy) NSURL *applicationURL;
-@property(nonatomic) BOOL checkedListing,initialNavigation;
+@property(nonatomic) BOOL checkedListing;
+@property(nonatomic) NSTimeInterval redirectUntil;
 @property(nonatomic,strong) NSDate *deadline;
 @property(nonatomic,strong) id activity;
 @property(nonatomic,strong) NSButton *resumeButton;
@@ -20,8 +21,10 @@
 - (void)startHidden:(BOOL)hidden;
 - (BOOL)followListing;
 - (BOOL)matchesJob:(NSURL *)target;
+- (NSString *)routeIssue:(NSURL *)target;
 - (BOOL)generalPortal;
 - (void)preview:(void (^)(NSDictionary *))reply;
+- (void)captureWithMasks:(NSArray *)masks reply:(void (^)(NSDictionary *))reply;
 - (void)tick;
 @end
 
@@ -33,7 +36,7 @@
     self.checking=NO;
     self.phase=phase;
     if(![phase isEqual:@"agent"]){
-        self.agentID=nil;self.agentBinding=nil;self.registrationEmail=nil;self.authNavigating=NO;
+        self.redirectUntil=0;self.agentID=nil;self.agentBinding=nil;self.registrationEmail=nil;self.authNavigating=NO;
     }
     if(self.activity){
         [NSProcessInfo.processInfo endActivity:self.activity];
@@ -86,10 +89,9 @@
     NSURL *page=web.URL;
     if(!self.browseOnly&&PublicApplicationURL(page)&&!IntermediaryHost(page.host.lowercaseString)&&
        ![source.host.lowercaseString isEqual:page.host.lowercaseString]&&
-       ((self.initialNavigation&&!PortalApplication(source)&&!WorkdayOrigin(source))||JobrightListing(source))){
+       JobrightListing(source)){
         self.applicationURL=page;
     }
-    self.initialNavigation=NO;
     [self refreshDestination];
 }
 // Resolve a Jobright card once, only during requested background preparation.
@@ -116,7 +118,6 @@
         NSURL *url=[NSURL URLWithString:value];
         if(!PublicApplicationURL(url)||IntermediaryHost(url.host.lowercaseString))return;
         self.applicationURL=url;
-        self.initialNavigation=YES;
         self.busy=YES;
         [self.web loadRequest:[NSURLRequest requestWithURL:url]];
     }];
@@ -130,7 +131,7 @@
     [self.window orderOut:nil];
 }
 - (void)startHidden:(BOOL)hidden {
-    if(!self.web){self.initialNavigation=YES;[self show:self.job background:YES];}
+    if(!self.web){[self show:self.job background:YES];}
     else {
         // A card opened outside Queue may have a live session or edits.
         // Reuse that exact page on a manual open without reloading it.
@@ -200,17 +201,22 @@
     return !PortalApplication(job)||(WorkdayOrigin(job)&&!SameWorkdayJob(self.job,job));
 }
 - (BOOL)matchesJob:(NSURL *)target {
-    if(!PublicApplicationURL(target)||IntermediaryHost(target.host.lowercaseString))return NO;
+    return [self routeIssue:target]==nil;
+}
+- (NSString *)routeIssue:(NSURL *)target {
+    if(!PublicApplicationURL(target))return @"invalid_destination";
+    if(IntermediaryHost(target.host.lowercaseString))return @"intermediary";
     NSURL *job=self.applicationURL?:self.job;
-    if(!PublicApplicationURL(job)||![job.host.lowercaseString isEqual:target.host.lowercaseString])return NO;
-    if(WorkdayOrigin(job))return SameWorkdayJob(job,target);
-    if(!PortalApplication(job))return SameGeneralJob(job,target);
+    if(!PublicApplicationURL(job))return @"invalid_source";
+    if(!WorkdayOrigin(job)&&!PortalApplication(job))return GeneralRouteIssue(job,target);
+    if(![job.host.lowercaseString isEqual:target.host.lowercaseString])return @"host_changed";
+    if(WorkdayOrigin(job))return SameWorkdayJob(job,target)?nil:@"workday_job_changed";
     NSString *base=job.path;
     for(NSString *component in @[@"applyManually",@"autofillWithResume",@"apply",@"application"]){
         if([base.lastPathComponent isEqual:component])base=base.stringByDeletingLastPathComponent;
     }
-    return [target.path isEqual:base]||[target.path isEqual:[base stringByAppendingString:@"/apply"]]||
-           [target.path isEqual:[base stringByAppendingString:@"/application"]];
+    return ([target.path isEqual:base]||[target.path isEqual:[base stringByAppendingString:@"/apply"]]||
+           [target.path isEqual:[base stringByAppendingString:@"/application"]])?nil:@"route_changed";
 }
 // Read the portal viewport without showing its window or taking control from
 // the form agent. The image goes straight back to the local dashboard.
@@ -221,6 +227,9 @@
             (!PortalApplication(self.job)&&[target isEqual:self.job]&&PublicApplicationURL(target)));
 }
 - (void)preview:(void (^)(NSDictionary *))reply {
+    [self captureWithMasks:nil reply:reply];
+}
+- (void)captureWithMasks:(NSArray *)masks reply:(void (^)(NSDictionary *))reply {
     NSURL *target=self.web.URL;
     NSRect bounds=self.web.bounds;
     if(self.previewPending||NSIsEmptyRect(bounds)||![self canPreview:target]){
@@ -241,7 +250,38 @@
         CGImageRef pixels=[image CGImageForProposedRect:NULL context:nil hints:nil];
         if(!pixels){reply(@{});return;}
         NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithCGImage:pixels];
+        if(masks.count){
+            // Draw on a separate bitmap, never on the portal or its dashboard preview.
+            CGFloat w=CGImageGetWidth(pixels),h=CGImageGetHeight(pixels);
+            CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+            CGContextRef ctx=CGBitmapContextCreate(NULL,w,h,8,0,space,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+            CGColorSpaceRelease(space);
+            if(!ctx){reply(@{});return;}
+            CGContextDrawImage(ctx,CGRectMake(0,0,w,h),pixels);
+            CGContextSetRGBFillColor(ctx,0.18,0.18,0.18,1);
+            for(NSArray *rect in masks){
+                if(![rect isKindOfClass:NSArray.class]||rect.count!=4||
+                    ![rect[0] isKindOfClass:NSNumber.class]||![rect[1] isKindOfClass:NSNumber.class]||
+                    ![rect[2] isKindOfClass:NSNumber.class]||![rect[3] isKindOfClass:NSNumber.class]){
+                    CGContextRelease(ctx);reply(@{});return;
+                }
+                CGFloat x=[rect[0] doubleValue],y=[rect[1] doubleValue],right=[rect[2] doubleValue],bottom=[rect[3] doubleValue];
+                if(!(x>=0&&y>=0&&right<=1&&bottom<=1&&right>x&&bottom>y)){
+                    CGContextRelease(ctx);reply(@{});return;
+                }
+                CGContextFillRect(ctx,CGRectIntegral(CGRectMake(x*w,(1-bottom)*h,(right-x)*w,(bottom-y)*h)));
+            }
+            CGImageRef redacted=CGBitmapContextCreateImage(ctx);
+            CGContextRelease(ctx);
+            if(!redacted){reply(@{});return;}
+            bitmap=[[NSBitmapImageRep alloc] initWithCGImage:redacted];
+            CGImageRelease(redacted);
+        }
         NSData *jpeg=[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@0.78}];
+        if(masks&&jpeg.length>160000){
+            jpeg=[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@0.45}];
+            if(jpeg.length>160000){reply(@{});return;}
+        }
         if(!jpeg.length||jpeg.length>512*1024){reply(@{});return;}
         reply(@{@"jpeg":[jpeg base64EncodedStringWithOptions:0],@"captured":@(NSDate.date.timeIntervalSince1970*1000)});
     }];

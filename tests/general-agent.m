@@ -6,9 +6,16 @@
 
 @interface BoundSession: BrowserSession
 @property(nonatomic) NSUInteger shown;
+@property(nonatomic) NSUInteger snapshots;
+@property(nonatomic) BOOL invalidateCapture;
 @end
 @implementation BoundSession
 - (void)present {self.shown++;}
+- (void)captureWithMasks:(NSArray *)masks reply:(void (^)(NSDictionary *))reply {
+    self.snapshots++;
+    if(self.invalidateCapture)[self pause:@"manual"];
+    reply(@{@"jpeg":@"/9j/2Q==",@"captured":@1000});
+}
 - (NSString *)portalScript:(NSString *)name {return name;}
 @end
 @interface OpenListing: BrowserSession
@@ -24,6 +31,7 @@
 @property(nonatomic,copy) NSURL *URL;
 @property(nonatomic,copy) NSDictionary *binding;
 @property(nonatomic,copy) NSDictionary *last;
+@property(nonatomic) BOOL blockCapture;
 @property(nonatomic) BOOL hasOnlySecureContent;
 @property(nonatomic,getter=isLoading) BOOL loading;
 @end
@@ -36,7 +44,9 @@
     }else{
         NSAssert([source isEqual:@"PortalAgent"],@"only the isolated form adapter");
         self.last=args;
-        done(@{@"status":@"ok",@"advanced":@YES},nil);
+        if([args[@"command"][@"action"] isEqual:@"snapshot"]){
+            done(@{@"status":@"ok",@"capture":@(!self.blockCapture),@"masks":@[]},nil);
+        }else done(@{@"status":@"ok",@"advanced":@YES},nil);
     }
 }
 @end
@@ -204,6 +214,31 @@ int main(void) {
         NSCAssert([sendCommand(app,msg)[@"advanced"] boolValue],@"advance routed to the bound page");
         NSCAssert([page.last[@"expectedHref"] isEqual:full]&&[page.last[@"generalPortal"] boolValue]&&
                   !page.last[@"approvedPage"],@"live URL is native only");
+        NSMutableDictionary *intermediate=[msg mutableCopy];
+        intermediate[@"action"]=@"inspect";
+        page.URL=[NSURL URLWithString:@"https://other.example.org/path"];
+        page.last=nil;
+        NSCAssert([sendCommand(app,intermediate)[@"reason"] isEqual:@"redirect_pending"]&&
+                  !page.last&&session.agentID,@"never inspect an intermediate redirect");
+        page.URL=[NSURL URLWithString:full];
+        NSCAssert([sendCommand(app,intermediate)[@"status"] isEqual:@"ok"]&&page.last,@"verified destination resumes");
+        NSMutableDictionary *snapshot=[msg mutableCopy];
+        snapshot[@"action"]=@"snapshot";
+        snapshot[@"field"]=@"unsafe";
+        NSCAssert([sendCommand(app,snapshot)[@"status"] isEqual:@"invalid_request"],@"snapshot cannot target a selector");
+        [snapshot removeObjectForKey:@"field"];
+        page.blockCapture=YES;
+        NSCAssert(!sendCommand(app,snapshot)[@"jpeg"]&&!session.snapshots,@"no screenshot for private screens");
+        page.blockCapture=NO;
+        NSCAssert([sendCommand(app,snapshot)[@"jpeg"] isEqual:@"/9j/2Q=="]&&session.snapshots==1,@"one verified viewport returned");
+        session.invalidateCapture=YES;
+        NSCAssert(!sendCommand(app,snapshot)[@"jpeg"]&&!session.agentID,@"takeover cancels capture");
+        session.phase=@"agent";session.agentID=@"active";session.invalidateCapture=NO;
+        NSMutableDictionary *selected=[msg mutableCopy];
+        selected[@"field"]=@"f0-000000000000000000000000";
+        NSCAssert([sendCommand(app,selected)[@"status"] isEqual:@"ok"]&&[page.last[@"command"][@"field"] isEqual:selected[@"field"]],@"opaque navigation ID only");
+        selected[@"field"]=@"#submit";
+        NSCAssert([sendCommand(app,selected)[@"status"] isEqual:@"invalid_request"],@"no selector");
         NSMutableDictionary *control=[msg mutableCopy];
         control[@"action"]=@"interact";control[@"field"]=@"f0-000000000000000000000000";
         NSCAssert([sendCommand(app,control)[@"status"] isEqual:@"ok"]&&
@@ -264,7 +299,9 @@ int main(void) {
         NSCAssert([sendCommand(app,msg)[@"status"] isEqual:@"invalid_request"],@"no submission action");
         msg[@"action"]=@"fill";
         page.URL=[NSURL URLWithString:@"https://other.example.org/job/123"];
-        NSCAssert([sendCommand(app,msg)[@"status"] isEqual:@"outside"]&&!page.last,@"unverified page never receives fields");
+        NSDictionary *blocked=sendCommand(app,msg);
+        NSCAssert([blocked[@"status"] isEqual:@"outside"]&&[blocked[@"reason"] isEqual:@"host_changed"]&&
+            ![blocked.description containsString:@"example.org"]&&!page.last,@"explain without sharing destination or fields");
         NSCAssert(!session.agentID,@"outside cancels the session");
         session.job=page.URL;
         NSCAssert([session canAttach:page.URL],@"direct vendor form accepts documents");

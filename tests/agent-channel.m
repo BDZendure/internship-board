@@ -10,7 +10,7 @@ int main(int argc,const char *argv[]) {
         __block NSUInteger actionIndex=0;
         NSTimer *timer=[NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *t){
             [channel takeAgentRequest:^(NSDictionary *request,AgentReply done){
-                NSArray *actions=@[@"sign_in",@"create_account",@"attach_transcript",@"inspect",@"advance"];
+                NSArray *actions=@[@"sign_in",@"create_account",@"attach_transcript",@"inspect",@"advance",@"snapshot"];
                 if(actionIndex<actions.count){
                     NSSet *expected=[NSSet setWithArray:@[@"id",@"board",@"task",@"url",@"company",@"role",@"session",@"action"]];
                     if(![expected isEqualToSet:[NSSet setWithArray:request.allKeys]]||
@@ -18,6 +18,7 @@ int main(int argc,const char *argv[]) {
                     if([request[@"action"] isEqual:@"attach_transcript"])done(@{@"status":@"ok",@"attachment":@"attached"});
                     else if([request[@"action"] isEqual:@"inspect"])done(@{@"status":@"ok",@"advance":@"Next"});
                     else if([request[@"action"] isEqual:@"advance"])done(@{@"status":@"pending"});
+                    else if([request[@"action"] isEqual:@"snapshot"])done(@{@"status":@"ok",@"jpeg":@"/9j/2Q==",@"captured":@123});
                     else done(@{@"status":actionIndex?@"verification":@"account_not_found"});
                     actionIndex++;
                     return;

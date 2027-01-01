@@ -7,6 +7,8 @@ import sys
 import tempfile
 import time
 
+import queue_mcp
+from unittest.mock import patch
 from queue_mcp import browser_live, browser_request, form_command, form_exchange, identity_allowed
 
 key = '0'*32
@@ -54,6 +56,18 @@ with tempfile.TemporaryDirectory() as room:
             advance = command('advance',session=live['instance'])
             assert advance['url'] == snapshot['roles'][0]['application_url']
             assert form_exchange(folder, fd, live, advance) == {'status':'pending'}
+            assert live['snapshotVersion'] == live['navigationVersion'] == 1
+            capture = command('snapshot',session=live['instance'])
+            picture = form_exchange(folder, fd, live, capture)
+            assert picture['jpeg'] == '/9j/2Q=='
+            def image_result(value):
+                with patch.object(queue_mcp, 'invoke', return_value=value):
+                    return queue_mcp.handle(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(
+                        name='application_form',arguments=dict(task_id=key,action='snapshot',session=live['instance']))))['result']
+            content = image_result(picture)['content']
+            assert json.loads(content[0]['text']) == dict(status='ok',captured=123)
+            assert content[1] == dict(type='image',mimeType='image/jpeg',data=picture['jpeg'])
+            assert image_result(dict(status='ok',jpeg='invalid',captured=123))['isError']
             result = form_exchange(folder,fd,live,request)
             assert result['status']=='ok' and len(result['data'])==100000
         finally:
@@ -68,8 +82,22 @@ with tempfile.TemporaryDirectory() as room:
         (folder/'.browser-live.json').write_text(json.dumps(live))
         return browser_request(folder,{key:job},snapshot,key,None)['workday_auth']
     live.update(workdayAuthVersion=1,sessions={key:'agent'})
+    assert command('snapshot',session=session)['action']=='snapshot'
+    for extra in ('field','value','url','script','selector','phase'):
+        reject('snapshot',session=session,**{extra:'unexpected'})
+    del live['snapshotVersion']
+    reject('snapshot',session=session)
+    live['snapshotVersion']=1
+    for phase in ('verification','outside','manual','input','parked','signin'):
+        live['sessions'][key]=phase
+        reject('snapshot',session=session)
+    live['sessions'][key]='agent'
     token = 'f0-'+'a'*24
     assert live['backgroundVersion'] == 1
+    assert command('advance',session=session,field=token)['field'] == token
+    del live['navigationVersion']
+    reject('advance',session=session,field=token)
+    live['navigationVersion']=1
     assert command('interact',session=session,field=token)['field'] == token
     for extra in ('value','url','selector','script','phase'):
         reject('interact',session=session,field=token,**{extra:'arbitrary'})

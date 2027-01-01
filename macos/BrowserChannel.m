@@ -14,7 +14,7 @@
 }
 - (NSURL *)stateFile {return [self.folder URLByAppendingPathComponent:@".browser-live.json"];}
 - (void)publish:(NSDictionary *)sessions board:(NSString *)board {
-    NSDictionary *value=@{@"board":board,@"sessions":sessions,@"instance":self.instance,@"agentVersion":@1,@"workdayAuthVersion":@1,@"registrationFallbackVersion":@1,@"transcriptVersion":@1,@"universalVersion":@1,@"privacyVersion":@1,@"backgroundVersion":@1,@"termsVersion":@1,@"identityVersion":@1};
+    NSDictionary *value=@{@"board":board,@"sessions":sessions,@"instance":self.instance,@"agentVersion":@1,@"workdayAuthVersion":@1,@"registrationFallbackVersion":@1,@"transcriptVersion":@1,@"universalVersion":@1,@"privacyVersion":@1,@"backgroundVersion":@1,@"termsVersion":@1,@"identityVersion":@1,@"snapshotVersion":@1,@"navigationVersion":@1};
     NSData *data=[NSJSONSerialization dataWithJSONObject:value options:NSJSONWritingSortedKeys error:nil];
     NSString *text=[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding];
     if(!text||([self.last isEqual:text]&&self.written.timeIntervalSinceNow > -5))return;
