@@ -66,8 +66,10 @@ const dialogs=find('[role=dialog],[role=alertdialog],dialog[open]');
 const headings=[document.title,...find('h1,h2,h3,[role=heading]').map(text)];
 const key=norm(company).replace(/(inc|llc|corp|technologies)$/,'');
 const generic=typeof generalPortal!=='undefined'&&generalPortal===true;
-// Only the native window can approve a different title on this exact step.
-const approved=typeof approvedPage!=='undefined'&&approvedPage===true&&typeof expectedHref==='string';
+// Native commands bind the exact live URL. Vendor forms often omit the
+// posting title. Workday account and employer checks stay independent.
+const boundPosting=typeof expectedHref==='string'&&!/\.myworkdayjobs\.com$/.test(location.hostname);
+if(generic&&typeof expectedHref!=='string')return fail('wrong_page','outside');
 // Keep the verified Workday employer match in sync with PortalStep.
 const oneMainJob=!generic&&location.origin==='https://myhrhome.wd1.myworkdayjobs.com'&&
   location.pathname.match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?OneMainCareers\/job\/(?:[^/]+\/)?([^/]+)_R\d+-\d+(?:\/apply(?:\/applyManually|\/autofillWithResume)?|\/application)?\/?$/);
@@ -75,7 +77,7 @@ const oneMain=oneMainJob&&/^OneMain Financial$/i.test(company)&&norm(oneMainJob[
 if(!generic&&(key==='onemainfinancial'||oneMainJob)&&!oneMain)return fail('check_role','outside');
 const employer=generic?norm(location.hostname.split('.').at(-2))===key||headings.some(h=>norm(h).includes(key)):
   oneMain||[location.hostname.split('.')[0],location.pathname.split('/')[1],...headings].some(h=>norm(h).includes(key));
-if(!approved&&(key.length<2||norm(role).length<5||!headings.some(h=>norm(h).includes(norm(role)))||!employer))
+if(!boundPosting&&(key.length<2||norm(role).length<5||!headings.some(h=>norm(h).includes(norm(role)))||!employer))
   return fail('check_role','outside');
 // A control named "action" can shadow form.action.
 const formAction=e=>e.form&&Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'action').get.call(e.form);
@@ -93,7 +95,9 @@ if([...document.querySelectorAll('input[type=file]')].some(e=>!safeForm(e)))retu
 // makes its handle invalid, even if the new field has the same HTML id.
 const state=globalThis.__internshipFields??={handles:new WeakMap(),queries:new WeakMap()};
 function handle(el,label,type,choices){
-  const signature=JSON.stringify([location.href,el.id,el.name,label,type,el.form?.id,formAction(el),choices]);
+  // A same-URL page transition must invalidate old handles, even when the
+  // portal recycles its controls. A fresh inspection can use the new heading.
+  const signature=JSON.stringify([location.href,headings,el.id,el.name,label,type,el.form?.id,formAction(el),choices]);
   let record=state.handles.get(el);
   if(record?.signature!==signature){
     const id='f0-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -191,8 +195,7 @@ function selectedWorkMonth(){
     [date.month.slice(0,3),date.month.split(' ')[0],date.month,''].includes(text(b)));
   if(matches.length===1)return {...date,kind:'confirm_work_month',el:matches[0]}
 }
-// Only offer fixed, non-submitting controls after checking the employer and
-// job. No arbitrary selectors, button labels, navigation or page text.
+// Only offer fixed, non-submitting controls for the current document.
 function availableControls(){
   const selected=selectedWorkMonth();
   if(selected)return [selected];
@@ -604,7 +607,7 @@ function advanceTarget(){
     try{if(final.test(words(decodeURIComponent(el.pathname+el.search+el.hash))))return}catch{return}
   }else if(!el.matches('button[type=button],input[type=button]')&&
            !(el.matches('button:not([type])')&&!el.form&&!el.hasAttribute('form')))return;
-  const signature=JSON.stringify([location.href,step,label,el.href,formAction(el),details,rows.map(r=>[r.field.id,r.field.filled])]);
+  const signature=JSON.stringify([location.href,headings,step,label,el.href,formAction(el),details,rows.map(r=>[r.field.id,r.field.filled])]);
   return {el,label,signature}
 }
 if(command.action==='advance'){

@@ -46,7 +46,7 @@ static BOOL PortalApplication(NSURL *url){
 @interface WorkdayWindow : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) WKWebView *web;
-@property(nonatomic,strong) NSURL *job,*approvedURL;
+@property(nonatomic,strong) NSURL *job;
 @property(nonatomic,strong) NSTextField *hostLabel;
 @property(nonatomic) BOOL browseOnly;
 @property(nonatomic,copy) NSArray<NSButton *> *savedControls;
@@ -157,7 +157,6 @@ static BOOL PortalApplication(NSURL *url){
     _busy=busy;self.transcript.enabled=self.attach.enabled=self.fill.enabled=self.signIn.enabled=self.create.enabled=!busy;
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)navigation {
-    self.approvedURL=nil;
     self.generation++; self.busy=YES; self.status.stringValue=@"Loading application…";
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {

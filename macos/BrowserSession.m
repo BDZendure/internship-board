@@ -6,17 +6,21 @@
 @property(nonatomic,copy) NSString *binding,*company,*role,*phase;
 @property(nonatomic) BOOL verified,applyClicked,manualClicked,settled,checking,ended;
 @property(nonatomic) BOOL previewPending,observingAddress;
-@property(nonatomic) NSUInteger epoch,addressVersion;
-@property(nonatomic,copy) NSURL *roleCheckURL;
+@property(nonatomic) NSUInteger epoch;
+@property(nonatomic,copy) NSURL *applicationURL;
+@property(nonatomic) BOOL checkedListing,initialNavigation;
 @property(nonatomic,strong) NSDate *deadline;
 @property(nonatomic,strong) id activity;
-@property(nonatomic,strong) NSButton *resumeButton,*approvalButton;
+@property(nonatomic,strong) NSButton *resumeButton;
 @property(nonatomic,copy) NSString *agentID,*agentBinding;
 @property(nonatomic) BOOL signInAttempted,creationAttempted,authNavigating;
 @property(nonatomic,copy) NSString *registrationEmail;
 @property(nonatomic,copy) void (^agentReply)(NSDictionary *);
 - (void)agentCommand:(NSDictionary *)command privacyEnabled:(BOOL)privacyEnabled termsEnabled:(BOOL)termsEnabled completion:(void (^)(NSDictionary *))done;
 - (void)startHidden:(BOOL)hidden;
+- (BOOL)followListing;
+- (BOOL)matchesJob:(NSURL *)target;
+- (BOOL)generalPortal;
 - (void)preview:(void (^)(NSDictionary *))reply;
 - (void)tick;
 @end
@@ -60,65 +64,63 @@
     [super present];
     if(!self.browseOnly)[self refreshDestination];
 }
-// Only a visible native toolbar can certify an unfamiliar destination. This
-// is separate from consent questions and never enables credential actions.
-- (BOOL)canApprove:(NSURL *)page {
-    if(!PublicApplicationURL(page)||IntermediaryHost(page.host.lowercaseString)||
-       !self.web.hasOnlySecureContent||self.busy||self.ended||[self.phase isEqual:@"stale"]||
-       ![self.profileSource.URL isEqual:self.boardURL])return NO;
-    if([self allowed:page]){
-        if(PortalApplication(self.job))return !WorkdayOrigin(self.job)&&
-            [self.roleCheckURL isEqual:page]&&[self matchesJob:page];
-        if(Requisitions(self.job).count&&Requisitions(page).count&&![Requisitions(self.job) isEqual:Requisitions(page)])return NO;
-    }
-    return YES;
-}
 - (BOOL)canAttach:(NSURL *)target {
-    // Native toolbar attachments need an explicit destination choice when
-    // the normal provider-specific path and requisition checks do not apply.
-    return [self matchesJob:target]&&((PortalApplication(self.job)&&![self.roleCheckURL isEqual:target])||
-        [self.approvedURL isEqual:target]);
+    return !self.browseOnly&&[self matchesJob:target];
 }
 - (void)refreshDestination {
     NSURL *page=self.web.URL;
     if(self.browseOnly||!page||self.ended||[self.phase isEqual:@"stale"])return;
     self.hostLabel.stringValue=page.host?:@"";
     self.window.title=[NSString stringWithFormat:@"%@ • %@ • %@",self.company,self.role,self.hostLabel.stringValue];
-    BOOL approved=[self.approvedURL isEqual:page];
-    BOOL canApprove=[self canApprove:page]&&!approved;
-    self.approvalButton.hidden=!canApprove;
-    self.approvalButton.enabled=canApprove;
-    self.attach.enabled=self.transcript.enabled=!self.busy&&[self canAttach:page];
+    self.attach.enabled=self.transcript.enabled=!self.busy&&self.web.hasOnlySecureContent&&[self canAttach:page];
     self.create.enabled=self.signIn.enabled=self.fill.enabled=!self.busy&&SameWorkdayJob(self.job,page);
     if(self.busy)return;
-    if(approved)self.status.stringValue=@"Autofill allowed for this page. Close to park it or resume preparation.";
-    else if(canApprove)self.status.stringValue=[self matchesJob:page]?
-        @"Check the employer and role. Allow autofill here for manual attachments.":
-        @"Check this destination before allowing autofill. Sign in manually if needed.";
-    else if(![self matchesJob:page])self.status.stringValue=@"Browsing only. Return to the queued application to resume autofill.";
+    if(![self matchesJob:page])self.status.stringValue=@"Browsing only. Open the employer application to use autofill.";
     else self.status.stringValue=@"You have control. Close to park this form, or resume background preparation.";
 }
-- (void)approvePage:(NSButton *)button {
-    NSURL *page=self.web.URL;
-    if(button!=self.approvalButton||!self.window.visible||self.window.attachedSheet||![self canApprove:page])return;
-    NSUInteger generation=self.generation,addressVersion=self.addressVersion;
-    NSAlert *prompt=[NSAlert new];
-    prompt.messageText=[@"Allow autofill on " stringByAppendingString:page.host];
-    prompt.informativeText=[NSString stringWithFormat:
-        @"Confirm that this is the application for %@ at %@. This page may receive your saved answers and selected documents. Permission ends when you leave the page. Sign-in and submission stay manual.",
-        self.role,self.company];
-    [prompt addButtonWithTitle:@"Cancel"];
-    [prompt addButtonWithTitle:@"Allow autofill"];
-    [prompt beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse answer){
-        if(answer!=NSAlertSecondButtonReturn||![page isEqual:self.web.URL]||self.generation!=generation||self.addressVersion!=addressVersion||
-           !self.window.visible||![self canApprove:page])return;
-        self.approvedURL=page;
-        [self refreshDestination];
-    }];
-}
+// The original job stays bound to the queue and its saved documents. Keep
+// the actual recruiting portal local to this window, including redirect URLs.
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
     [super webView:web didFinishNavigation:nav];
+    NSURL *source=self.applicationURL?:self.job;
+    NSURL *page=web.URL;
+    if(!self.browseOnly&&PublicApplicationURL(page)&&!IntermediaryHost(page.host.lowercaseString)&&
+       ![source.host.lowercaseString isEqual:page.host.lowercaseString]&&
+       ((self.initialNavigation&&!PortalApplication(source)&&!WorkdayOrigin(source))||JobrightListing(source))){
+        self.applicationURL=page;
+    }
+    self.initialNavigation=NO;
     [self refreshDestination];
+}
+// Resolve a Jobright card once, only during requested background preparation.
+// Reading a link never exposes the profile, documents or session to Jobright.
+- (BOOL)followListing {
+    NSURL *page=self.web.URL;
+    if(self.browseOnly||self.checkedListing||self.applicationURL||!JobrightListing(self.job)||
+       ![self.job.path isEqual:page.path]||!JobrightListing(page)||!self.web.hasOnlySecureContent||
+       ![self.profileSource.URL isEqual:self.boardURL]||self.window.visible||self.ended)return NO;
+    self.checkedListing=YES;
+    NSString *script=[self portalScript:@"Jobright"];
+    if(!script.length)return NO;
+    self.busy=YES;
+    NSUInteger generation=self.generation;
+    NSString *phase=self.phase,*owner=self.agentID;
+    [self.web callAsyncJavaScript:script arguments:@{@"expectedHref":page.absoluteString}
+        inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id value,NSError *error){
+        if(self.ended||self.generation!=generation)return;
+        self.busy=NO;
+        [self refreshDestination];
+        if(error||![self.phase isEqual:phase]||owner!=self.agentID||self.window.visible||![page isEqual:self.web.URL]||
+            !self.web.hasOnlySecureContent||![self.profileSource.URL isEqual:self.boardURL]||
+            ![value isKindOfClass:NSString.class])return;
+        NSURL *url=[NSURL URLWithString:value];
+        if(!PublicApplicationURL(url)||IntermediaryHost(url.host.lowercaseString))return;
+        self.applicationURL=url;
+        self.initialNavigation=YES;
+        self.busy=YES;
+        [self.web loadRequest:[NSURLRequest requestWithURL:url]];
+    }];
+    return YES;
 }
 - (void)resumeBackground:(id)sender {
     if(self.ended||[self.phase isEqual:@"stale"]||self.window.attachedSheet||self.busy)return;
@@ -128,7 +130,7 @@
     [self.window orderOut:nil];
 }
 - (void)startHidden:(BOOL)hidden {
-    if(!self.web)[self show:self.job background:YES];
+    if(!self.web){self.initialNavigation=YES;[self show:self.job background:YES];}
     else {
         // A card opened outside Queue may have a live session or edits.
         // Reuse that exact page on a manual open without reloading it.
@@ -143,13 +145,7 @@
     btn.frame=NSMakeRect(self.window.contentView.bounds.size.width-194, self.window.contentView.bounds.size.height-68,182,27);
     btn.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;
     [self.window.contentView addSubview:btn];
-    self.approvalButton=[NSButton buttonWithTitle:@"Allow autofill…" target:self action:@selector(approvePage:)];
-    self.approvalButton.frame=NSOffsetRect(btn.frame,-138,0);
-    [self.approvalButton setFrameSize:NSMakeSize(134,27)];
-    self.approvalButton.autoresizingMask=btn.autoresizingMask;
-    self.approvalButton.hidden=YES;
-    [self.window.contentView addSubview:self.approvalButton];
-    NSRect frame=self.status.frame;frame.size.width-=326;self.status.frame=frame;
+    NSRect frame=self.status.frame;frame.size.width-=188;self.status.frame=frame;
     self.status.lineBreakMode=NSLineBreakByTruncatingTail;
     NSRect web=self.web.frame;web.size.height-=10;self.web.frame=web;
     if(hidden){
@@ -167,13 +163,12 @@
     if(self.observingAddress)[self.web removeObserver:self forKeyPath:@"URL"];
 }
 // Single-page sites may change a job ID or a hash route without loading
-// a new document. Leaving a page always ends that page's approval.
+// a new document. Refresh the controls for the current URL.
 - (void)observeValueForKeyPath:(NSString *)key ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
     if(object!=self.web||![key isEqual:@"URL"]){
         [super observeValueForKeyPath:key ofObject:object change:change context:context];return;
     }
     if([change[NSKeyValueChangeOldKey] isEqual:self.web.URL])return;
-    self.addressVersion++;self.approvedURL=nil;self.roleCheckURL=nil;
     if(!WorkdayOrigin(self.job))self.verified=NO;
     self.settled=NO;
     if(!self.web.loading&&!self.busy)[self refreshDestination];
@@ -192,7 +187,6 @@
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
     [super webView:web didStartProvisionalNavigation:nav];
-    self.approvalButton.hidden=YES;self.roleCheckURL=nil;
     if(!WorkdayOrigin(self.job))self.verified=NO;
     if(self.agentReply&&self.authNavigating){
         self.authNavigating=NO;
@@ -201,13 +195,17 @@
     if(![self.phase isEqual:@"agent"])self.epoch++;
     self.checking=NO;self.settled=NO;
 }
+- (BOOL)generalPortal {
+    NSURL *job=self.applicationURL?:self.job;
+    return !PortalApplication(job)||(WorkdayOrigin(job)&&!SameWorkdayJob(self.job,job));
+}
 - (BOOL)matchesJob:(NSURL *)target {
     if(!PublicApplicationURL(target)||IntermediaryHost(target.host.lowercaseString))return NO;
-    if([self.approvedURL isEqual:target])return YES;
-    if(!PortalApplication(self.job))return SameGeneralJob(self.job,target,self.company);
-    if(![self allowed:target])return NO;
-    if(WorkdayOrigin(self.job))return SameWorkdayJob(self.job,target);
-    NSString *base=self.job.path;
+    NSURL *job=self.applicationURL?:self.job;
+    if(!PublicApplicationURL(job)||![job.host.lowercaseString isEqual:target.host.lowercaseString])return NO;
+    if(WorkdayOrigin(job))return SameWorkdayJob(job,target);
+    if(!PortalApplication(job))return SameGeneralJob(job,target);
+    NSString *base=job.path;
     for(NSString *component in @[@"applyManually",@"autofillWithResume",@"apply",@"application"]){
         if([base.lastPathComponent isEqual:component])base=base.stringByDeletingLastPathComponent;
     }
@@ -258,8 +256,8 @@
     NSString *script=[NSString stringWithFormat:@"function fillWorkday(){\n%@\n}\n%@",fill,code];
     NSDictionary *args=@{@"expectedOrigin":[@"https://" stringByAppendingString:target.host.lowercaseString],
         @"expectedPath":[NSURLComponents componentsWithURL:target resolvingAgainstBaseURL:NO].percentEncodedPath,
-        @"expectedHref":target.absoluteString,@"approvedPage":@([target isEqual:self.approvedURL]),
-        @"generalPortal":@(!PortalApplication(self.job)||![self allowed:target]),
+        @"expectedHref":target.absoluteString,
+        @"generalPortal":@([self generalPortal]),
         @"workday":@(SameWorkdayJob(self.job,target)),@"company":self.company,@"role":self.role,@"verified":@(self.verified),
         @"applyClicked":@(self.applyClicked),@"manualClicked":@(self.manualClicked),@"settled":@(self.settled),
         @"profile":profile?:NSNull.null};
@@ -289,6 +287,7 @@
     if(self.ended||![self.phase isEqual:@"running"])return;
     if(self.deadline.timeIntervalSinceNow<=0){[self pause:@"input"];return;}
     if(self.busy||self.checking||!self.web.URL)return;
+    if([self followListing])return;
     self.checking=YES;
     [self step:self.web.URL profile:nil epoch:self.epoch];
 }

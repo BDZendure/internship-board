@@ -34,7 +34,7 @@ async function scenario(issue){
     if(issue==='disabled')d.querySelector('button').disabled=true;
     const args={expectedOrigin:w.location.origin,expectedPath:w.location.pathname,expectedHref:w.location.href,
       company:issue==='employer'?'Other Company':'OneMain Financial',role:'Technology Intern',
-      generalPortal:false,approvedPage:false,privacyEnabled:true};
+      generalPortal:false,privacyEnabled:true};
     const run=w.Function(...Object.keys(args),'command',script);
     const invoke=cmd=>run(...Object.values(args),cmd);
     const events=[];

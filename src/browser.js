@@ -2,7 +2,7 @@
 const browserBridge=macApp&&window.webkit?.messageHandlers?.localBrowser;
 const universalBrowser=!!browserBridge&&window.internshipsUniversal===true;
 const browserPhases={agent:'GPT is filling this form',running:'Preparing',verification:'Verification needed',signin:'Sign in needed',
-  history:'Check application history',outside:universalBrowser?'Check destination':'Check portal address',input:'Needs input',error:'Check page',
+  history:'Check application history',outside:universalBrowser?'Application link needed':'Check portal address',input:'Needs input',error:'Check page',
   manual:'You have control',review:'Ready for review',parked:'Paused · window hidden',stale:'Queue or profile changed'};
 const browserSend=message=>browserBridge.postMessage(JSON.stringify(message));
 const browserKey=id=>cardFor(id).task?.id||cardFor(id).queueId;
@@ -133,7 +133,7 @@ function browserPreview(parent,task,row,phase){
   const clear=()=>{
     image.hidden=true;image.removeAttribute('src');
     stamp.textContent='';stamp.removeAttribute('datetime');
-    notice.hidden=false;message.textContent=universalBrowser&&phase==='outside'?'Open to verify site':'Preview unavailable'
+    notice.hidden=false;message.textContent='Preview unavailable'
   };
   image.onerror=clear;
   previewStates.set(tile,{task,binding:row.binding,phase,image,stamp,notice,clear,next:0});
@@ -242,7 +242,7 @@ function drawBrowser(){
   const previous=new Map([...list.querySelectorAll('.browserRow')].map(box=>[box.dataset.task,box]));
   list.replaceChildren();
   if(universalBrowser&&phases.includes('outside'))
-    item(list,'p','browserHelp','Open the application and verify the site, employer and role. If they match, choose Allow autofill in the window toolbar when available.');
+    item(list,'p','browserHelp','If the employer form could not be reached, use the direct application link from the queue card.');
   const grid=phases.length?item(list,'div','browserGrid'):null;
   if(grid&&rows.some(r=>!browserLive[r.task_id]))item(list,'h3','browserPendingTitle','Not open');
   const drafts=rows.filter(r=>!r.reason&&r.status==='draft'&&!browserLive[r.task_id]);

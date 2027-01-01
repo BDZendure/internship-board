@@ -37,8 +37,6 @@
                 return;
             }
             NSString *status=value[@"status"];
-            if([status isEqual:@"outside"]&&[value[@"reason"] isEqual:@"check_role"])
-                self.roleCheckURL=target;
             if([status isEqual:@"signin"]&&SameWorkdayJob(self.job,target)){
                 [self finishAgent:@{@"status":@"signin",@"reason":self.signInAttempted?@"check_account":@"sign_in"} pause:nil];return;
             }
@@ -53,7 +51,7 @@
 - (void)agentAttach:(NSString *)inspect arguments:(NSDictionary *)args epoch:(NSUInteger)epoch target:(NSURL *)target {
     NSString *attach=[self portalScript:@"AttachResume"];
     if(!attach.length){[self finishAgent:@{@"status":@"error",@"reason":@"attachment_unavailable"} pause:@"error"];return;}
-    // Validate role, document, and unique empty file input both before
+    // Validate the document and unique empty file input both before
     // requesting the PDF from the board and immediately before attaching.
     NSString *script=[NSString stringWithFormat:
         @"const page=(()=>{\n%@\n})();\n"
@@ -119,6 +117,7 @@
         done(@{@"status":@"ok",@"phase":next});return;
     }
     if(self.busy||!self.web.URL||self.web.loading){done(@{@"status":@"loading"});return;}
+    if([action isEqual:@"inspect"]&&[self followListing]){done(@{@"status":@"loading"});return;}
     NSString *script=[self portalScript:@"PortalAgent"];
     if(!script.length){[self pause:@"error"];done(@{@"status":@"error",@"reason":@"adapter_unavailable"});return;}
     self.agentReply=done;
@@ -143,8 +142,7 @@
                          @"expectedHref":target.absoluteString,@"privacyEnabled":@(privacyEnabled),
                          @"termsEnabled":@(termsEnabled),@"termsSession":termsEnabled?self.agentBinding:@"",
                          @"identitySession":self.agentBinding,
-                         @"approvedPage":@([self.approvedURL isEqual:target]),
-                         @"generalPortal":@(!PortalApplication(self.job)||![self allowed:target]),
+                         @"generalPortal":@([self generalPortal]),
                          @"company":self.company,@"role":self.role,
                          @"kind":transcript?@"transcript":@"resume",
                          @"command":(attach||handoff)?@{@"action":@"inspect"}:command};

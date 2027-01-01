@@ -29,7 +29,7 @@ int main(void) {
         BrowserSession *s=[BrowserSession new];
         s.company=@"IBM";s.job=job;
         NSCAssert(PublicApplicationURL(job)&&!PortalApplication(job),@"general posting");
-        NSCAssert([s matchesJob:job],@"employer domain with live role validation");
+        NSCAssert([s matchesJob:job],@"queued link");
         NSCAssert(![s matchesJob:fixtureURL(@"https://careers.ibm.com/en_US/careers/JobDetail?jobId=131208")],@"different job id");
         NSCAssert(![s matchesJob:fixtureURL(@"https://careers.ibm.com/en_US/careers/JobDetail")],@"missing job id");
         NSCAssert([s matchesJob:fixtureURL(@"https://careers.ibm.com/en_US/careers/Apply?jobId=131207")],@"same requisition");
@@ -39,16 +39,18 @@ int main(void) {
         NSCAssert(!navigate(s,fixtureURL(@"http://example.org/"),NO),@"unsafe redirects stay blocked");
         NSCAssert(PublicApplicationURL(login)&&![s matchesJob:login],@"browse login without sharing");
         NSURL *ats=fixtureURL(@"https://apply.vendor.example/jobs/nn23#application");
-        NSCAssert(PublicApplicationURL(ats)&&![s matchesJob:ats],@"unknown ATS must be checked");
-        s.approvedURL=ats;
-        NSCAssert([s matchesJob:ats]&&![s matchesJob:fixtureURL(@"https://apply.vendor.example/jobs/nn23#different")],@"only the approved page");
-        s.approvedURL=nil;
-        s.job=fixtureURL(@"https://ibm.com.fake.example/jobs/123");
-        NSCAssert(![s matchesJob:s.job],@"substring in subdomain is insufficient");
-        s.job=fixtureURL(@"https://careers.i-bm.com/jobs/123");
-        NSCAssert(![s matchesJob:s.job],@"do not normalize punctuation in the employer hostname");
-        s.job=fixtureURL(@"https://sites.ibm.com/jobs/123");
-        NSCAssert(![s matchesJob:s.job],@"unrecognized subdomains require confirmation");
+        NSCAssert(![s matchesJob:ats],@"unrelated browsing does not change the queued job");
+        s.job=ats;
+        NSCAssert([s matchesJob:ats]&&[s canAttach:ats],@"queued recruiting vendor needs no toolbar approval");
+        s.job=fixtureURL(@"https://www.metacareers.com/jobs/1079627324896327");
+        s.company=@"Meta";
+        NSCAssert([s matchesJob:s.job],@"brand does not have to equal hostname");
+        NSCAssert([s matchesJob:fixtureURL(@"https://www.metacareers.com/jobs/1079627324896327/?ref=listing")],@"tracking query");
+        NSCAssert(![s matchesJob:fixtureURL(@"https://www.metacareers.com/jobs/1079627324896328/")],@"another role");
+        s.job=fixtureURL(@"https://icbpjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LazardProfessionalCareers/job/6606");
+        s.company=@"Lazard";
+        NSCAssert([s matchesJob:fixtureURL(@"https://icbpjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LazardStudentCareers/job/6606")],@"same Oracle job under another site name");
+        NSCAssert(![s matchesJob:fixtureURL(@"https://icbpjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LazardStudentCareers/job/6677")],@"different Oracle job");
         s.job=fixtureURL(@"https://jobright.ai/jobs/123");s.company=@"Jobright";
         NSCAssert(![s matchesJob:s.job],@"aggregator cannot receive profile");
         s.job=fixtureURL(@"https://jobs.example.com/open/software-intern");s.company=@"Example, Inc.";
@@ -62,6 +64,6 @@ int main(void) {
               @"https://123.0x7f/",@"https://10.2.1.1/",@"https://example.org./"]){
             NSCAssert(!PublicApplicationURL(fixtureURL(bad)),@"unsafe %@",bad);
         }
-        puts("PASS public browsing, employer matching, user-approved pages, redirects and requisition isolation.");
+        puts("PASS public browsing, queued vendor links, redirects and requisition isolation.");
     }
 }

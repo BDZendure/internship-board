@@ -37,7 +37,7 @@ function generic(markup){
   const {window:w}=new JSDOM('<h1>Software Engineer Intern</h1>'+markup,{url:href,runScripts:'outside-only'});
   w.HTMLElement.prototype.getClientRects=()=>[1];
   const args={expectedOrigin:w.location.origin,expectedPath:w.location.pathname,expectedHref:href,
-    company:'Example',role:'Software Engineer Intern',generalPortal:true,approvedPage:false};
+    company:'Example',role:'Software Engineer Intern',generalPortal:true};
   const run=w.Function(...Object.keys(args),'command',script);
   const invoke=(cmd,override={})=>run(...Object.values({...args,...override}),cmd);
   const inspect=override=>invoke({action:'inspect'},override);
@@ -76,10 +76,9 @@ async function genericCases(){
     const first=inspect();
     assert.equal(first.status,'ok');assert.equal(first.errors,0);
     assert.equal(inspect({expectedHref:'https://careers.example.com/job?id=28'}).status,'outside');
-    assert.equal(inspect({role:'Unrelated Job'}).status,'outside');
-    assert.equal(inspect({role:'Unrelated Job',approvedPage:true}).status,'ok');
-    assert.equal(inspect({role:'Unrelated Job',expectedHref:undefined,approvedPage:true}).status,'outside');
-    assert.equal(inspect({company:'Exam'}).status,'outside');
+    assert.equal(inspect({role:'Software Engineer Intern - Summer 2027'}).status,'ok');
+    assert.equal(inspect({company:'Employer using a recruiting vendor'}).status,'ok');
+    assert.equal(inspect({expectedHref:undefined}).status,'outside');
     const [agency,june,july,...rest]=first.fields;
     assert.equal(agency.type,'radio');assert.equal(agency.label,'Worked for the government?*');
     assert(agency.required&&agency.editable&&!agency.filled);
@@ -204,7 +203,7 @@ async function navigationCases(){
       assert.equal(x.advance().status,'input');
       x.inspect();
       x.d.querySelector('h1').textContent='Different role';
-      assert.equal(x.advance().status,'outside');
+      assert.equal(x.advance().reason,'inspect_again');
       assert.equal(clicks,1);
     }finally{x.w.close()}
   }

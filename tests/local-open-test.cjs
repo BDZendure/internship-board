@@ -80,8 +80,8 @@ async function check({legacy=false,duplicate=false,offline=false}={}){
    open().click();await wait();
    assert.deepEqual(actions[1],{task,action:'show'});
    active[task]='outside';w.browserPanel();await w.browserPulse();
-   assert.match(d.querySelector('.browserList').textContent,/Check destination/);
-   assert.match(d.querySelector('.browserList').textContent,/Allow autofill/);
+   assert.match(d.querySelector('.browserList').textContent,/Application link needed/);
+   assert.doesNotMatch(d.querySelector('.browserList').textContent,/Check destination|Allow autofill|verify site/i);
    w.closeDialog();
    const pdf=Buffer.from('%PDF-1.4 demo').toString('base64');
    await w.profileRecord({revision:0,data:{personal:{firstName:'Example'},education:[],employment:{},experience:[]}});

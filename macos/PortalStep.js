@@ -1,8 +1,8 @@
 // One synchronous pass in WebKit's isolated world. The native controller owns
 // the clock, so taking over never leaves a timer or a click running on the page.
 const generic=typeof generalPortal!=='undefined'&&generalPortal;
-const approved=typeof approvedPage!=='undefined'&&approvedPage&&typeof expectedHref==='string';
-const bound=()=>window===window.top&&location.origin===expectedOrigin&&location.pathname===expectedPath&&
+const boundPosting=typeof expectedHref==='string'&&!workday&&!/\.myworkdayjobs\.com$/.test(location.hostname);
+const bound=()=>window===window.top&&location.protocol==='https:'&&location.origin===expectedOrigin&&location.pathname===expectedPath&&
   (typeof expectedHref!=='string'||location.href===expectedHref);
 if(!bound())return 'outside';
 const visible=e=>e&&e.getClientRects().length&&!e.closest('[hidden],[inert],[aria-hidden="true"]')&&
@@ -42,9 +42,9 @@ if(workday&&(companyKey==='onemainfinancial'||oneMainJob)&&!oneMain)return 'outs
 const roleOK=clean(role).length>=5&&[document.title,...headings].some(h=>clean(h).includes(clean(role)));
 const companyOK=oneMain||companyKey.length>=3&&[document.title,location.hostname,location.pathname.split('/')[1],...headings]
   .some(s=>clean(s).includes(companyKey));
-const matches=approved||roleOK&&(companyOK||generic&&clean(location.hostname.split('.').at(-2))===companyKey);
+const matches=boundPosting||roleOK&&(companyOK||generic&&clean(location.hostname.split('.').at(-2))===companyKey);
 if(generic){
-  if(!matches)return 'outside';
+  if(!matches||typeof expectedHref!=='string')return 'outside';
   for(const form of document.forms){
     try{
       const action=new URL(Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'action').get.call(form),location.href);

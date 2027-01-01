@@ -9,7 +9,7 @@ function page(html,url=workday){
   d.addEventListener('click',e=>{clicks.push(e.target.id);e.preventDefault()});
   d.addEventListener('submit',()=>assert.fail('never submit'));
   const args={expectedOrigin:w.location.origin,expectedPath:w.location.pathname,expectedHref:url,company:'Example',
-    role:'Software Intern',generalPortal:url===other,approvedPage:false,privacyEnabled:false};
+    role:'Software Intern',generalPortal:url===other,privacyEnabled:false};
   const run=w.Function(...Object.keys(args),'command',script);
   const invoke=(action,params={},extra={})=>run(...Object.values({...args,...extra}),{action,...params});
   const inspect=()=>invoke('inspect'), interact=field=>invoke('interact',{field});

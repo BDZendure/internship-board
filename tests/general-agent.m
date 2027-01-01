@@ -40,6 +40,57 @@
     }
 }
 @end
+// The listing gets no profile data. It can only supply an application URL.
+@interface ListingView: AgentView
+@property(nonatomic,copy) NSString *stringValue;
+@property(nonatomic,copy) void (^resolve)(id,NSError *);
+@property(nonatomic,copy) NSURL *loaded;
+@end
+@implementation ListingView
+- (void)callAsyncJavaScript:(NSString *)source arguments:(NSDictionary *)args inFrame:(id)frame
+ inContentWorld:(id)world completionHandler:(void (^)(id,NSError *))done {
+    if([source isEqual:@"Jobright"]){
+        NSAssert(args.count==1&&[args[@"expectedHref"] isEqual:self.URL.absoluteString],@"link lookup only");
+        self.resolve=done;
+    }else [super callAsyncJavaScript:source arguments:args inFrame:frame inContentWorld:world completionHandler:done];
+}
+- (void)loadRequest:(NSURLRequest *)request { self.loaded=request.URL; }
+@end
+
+static void testListing(AgentView *board) {
+    NSURL *posting=[NSURL URLWithString:@"https://jobright.ai/jobs/info/0123456789"];
+    NSURL *vendor=[NSURL URLWithString:@"https://jobs.vendor.example/roles/42"];
+    for(NSString *mode in @[@"apply",@"takeover",@"local",@"ambiguous",@"aggregator"]){
+        ListingView *view=[ListingView new];
+        BoundSession *s=[BoundSession new];
+        s.job=view.URL=posting;s.web=(id)view;s.hostLabel=(id)view;s.profileSource=(id)board;s.boardURL=board.URL;
+        s.phase=@"agent";s.agentID=@"agent";s.company=@"Example";s.role=@"Software Intern";
+        view.hasOnlySecureContent=YES;
+        NSCAssert(![s canAttach:posting],@"no document access for a listing");
+        __block NSDictionary *reply=nil;
+        void (^done)(NSDictionary *)=^(NSDictionary *value){reply=value;};
+        [s agentCommand:@{@"action":@"inspect"} privacyEnabled:NO termsEnabled:NO completion:done];
+        NSCAssert([reply[@"status"] isEqual:@"loading"]&&view.resolve,@"waiting for link");
+        [s agentCommand:@{@"action":@"inspect"} privacyEnabled:NO termsEnabled:NO completion:done];
+        if([mode isEqual:@"takeover"])[s pause:@"manual"];
+        NSString *target=[mode isEqual:@"local"]?@"https://127.0.0.1/":
+            [mode isEqual:@"aggregator"]?@"https://indeed.com/jobs/111":
+            [mode isEqual:@"ambiguous"]?nil:vendor.absoluteString;
+        view.resolve(target,nil);
+        view.resolve=nil;
+        if(![mode isEqual:@"apply"]){
+            NSCAssert(!view.loaded&&!s.applicationURL,@"leave unsuccessful lookups untouched");continue;
+        }
+        NSCAssert([view.loaded isEqual:vendor]&&[s.job isEqual:posting],@"preserve the original card");
+        view.URL=vendor;
+        [s webView:(id)view didFinishNavigation:nil];
+        [s agentCommand:@{@"action":@"inspect"} privacyEnabled:NO termsEnabled:NO completion:done];
+        NSCAssert([reply[@"status"] isEqual:@"ok"]&&[view.last[@"expectedHref"] isEqual:vendor.absoluteString]&&
+            [s canAttach:vendor]&&![s canAttach:posting],@"vendor form accessible in original session");
+        NSCAssert(![s canAttach:[NSURL URLWithString:@"https://unrelated.example/roles/42"]],@"unrelated navigation");
+    }
+}
+
 // Enter after the account button has been sent. No saved credentials or
 // portal access are needed to exercise the native fallback decision.
 @interface AccountView: AgentView
@@ -122,6 +173,7 @@ int main(void) {
         NSCAssert([fm createDirectoryAtURL:folder withIntermediateDirectories:NO attributes:nil error:nil],@"temp board");
         board.URL=app.board=[folder URLByAppendingPathComponent:@"board.html"];
         testAccountFallback(board);
+        testListing(board);
         session.boardURL=app.board;
         app.web=session.profileSource=(id)board;
         session.company=@"Example";session.role=@"Developer Intern";
@@ -151,7 +203,7 @@ int main(void) {
             @"board":@"board",@"company":session.company,@"role":session.role,@"url":url} mutableCopy];
         NSCAssert([sendCommand(app,msg)[@"advanced"] boolValue],@"advance routed to the bound page");
         NSCAssert([page.last[@"expectedHref"] isEqual:full]&&[page.last[@"generalPortal"] boolValue]&&
-                  ![page.last[@"approvedPage"] boolValue],@"live URL is native only");
+                  !page.last[@"approvedPage"],@"live URL is native only");
         NSMutableDictionary *control=[msg mutableCopy];
         control[@"action"]=@"interact";control[@"field"]=@"f0-000000000000000000000000";
         NSCAssert([sendCommand(app,control)[@"status"] isEqual:@"ok"]&&
@@ -214,18 +266,11 @@ int main(void) {
         page.URL=[NSURL URLWithString:@"https://other.example.org/job/123"];
         NSCAssert([sendCommand(app,msg)[@"status"] isEqual:@"outside"]&&!page.last,@"unverified page never receives fields");
         NSCAssert(!session.agentID,@"outside cancels the session");
-        NSCAssert([session canApprove:page.URL],@"a user can check this destination");
-        session.observingAddress=YES;
-        [page addObserver:session forKeyPath:@"URL" options:NSKeyValueObservingOptionOld context:NULL];
-        session.approvedURL=page.URL;
-        NSURL *prior=page.URL;
-        page.URL=[NSURL URLWithString:@"https://other.example.org/job/123#different"];
-        page.URL=prior;
-        NSCAssert(!session.approvedURL,@"leaving and returning via hash navigation clears permission");
-        session.approvedURL=page.URL;
-        NSCAssert([session canAttach:page.URL],@"approved page allows classified documents");
-        [session webView:(id)page didStartProvisionalNavigation:nil];
-        NSCAssert(!session.approvedURL&&![session canAttach:page.URL],@"approval revoked at navigation start");
+        session.job=page.URL;
+        NSCAssert([session canAttach:page.URL],@"direct vendor form accepts documents");
+        page.URL=[NSURL URLWithString:@"https://other.example.org/job/124"];
+        NSCAssert(![session canAttach:page.URL],@"another posting cannot receive the attachment");
+        session.job=page.URL;
         OpenListing *listing=[OpenListing new];
         listing.browseOnly=YES;listing.web=(id)page;listing.job=page.URL;
         app.workdayWindows=[NSMutableSet setWithObject:listing];
@@ -236,6 +281,6 @@ int main(void) {
                                          encoding:NSUTF8StringEncoding];
         [app browserMessage:json reply:^(id result,NSString *error){NSCAssert([result boolValue],@"manual open");}];
         NSCAssert(app.sessions[task]==listing&&listing.linked&&listing.web==(id)page,@"reuse open listing after queueing");
-        puts("PASS native agent, URL binding, destination approval and navigation isolation.");
+        puts("PASS native agent, URL binding, automatic vendor access and navigation isolation.");
     }
 }
