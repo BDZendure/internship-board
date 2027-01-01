@@ -121,7 +121,9 @@ The Dock and **Edit queue** show how many forms need attention. Click a preview 
 
 Visible previews refresh about every five seconds, including for parked windows. They may show personal information from the form. The app keeps the images in memory and excludes them from queue files, exports and MCP. Capturing a preview leaves the portal and the assistant's session undisturbed.
 
-Click the company name under a preview in **Local browser** to see that window’s actions. Choose **Park** to hide a form or **Resume in background** after finishing verification or advancing a step. The red window close button also parks the page. **End session** asks for confirmation before closing the form. Moving a card out of Queue or changing its linked role or profile selection disables automatic filling and previews for the old window.
+Click the company name under a preview in **Local browser** to see that window’s actions. Choose **Park** to hide a form or **Resume in background** after finishing verification or advancing a step. The red window close button also parks the page. **End session** asks for confirmation before closing the form while keeping the role in Queue.
+
+Moving a role out of **Queue** automatically closes its local window, even if parked. This also applies to bulk removals and confirmed submissions recorded through MCP. If a dialog is open, the window closes after you finish the dialog. Undo can restore a card but cannot recover unsaved form entries. Changing the profile on the same queued task pauses autofill and previews without closing the window.
 
 Use **⌘H** to hide the app. The Mac must stay awake and the app must stay running. The WebKit data store can retain cookies between launches, subject to the employer’s session policy. Quitting, a web process crash or a portal timeout can lose unsaved fields. Live status is separate from saved application progress. Confirm employer receipt before moving a role to Applied.
 

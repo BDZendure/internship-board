@@ -148,7 +148,7 @@ const call=(name,args={},fail=false)=>{
   assert.equal(requests.length,1);
   w.browserPanel();await w.browserPulse();await w.browserPulse();
   assert.equal(sent.length,1);assert.equal(sent[0].url,portal);
-  const preview=()=>w.document.querySelector('.browserGrid button.browserPreview');
+  const preview=()=>w.document.querySelector(`.browserGrid [data-task="${task_id}"] button.browserPreview`);
   const company=()=>w.document.querySelector('.browserGrid button.browserCompany');
   const menu=()=>w.document.querySelector('#content [role="menu"]:not([hidden])');
   function operations(){
@@ -191,11 +191,18 @@ const call=(name,args={},fail=false)=>{
   assert(!read(queue).includes('/9j/')&&![...storage.values()].some(data=>data.includes('/9j/')));
   publish();assert.equal(status().phase,'running');control('prepare',true);
   assert.deepEqual(call('get_batch').ready,[]);
-  const parked='e'.repeat(32),first=preview();
+  const other='e'.repeat(32),first=preview();
+  // A restored window from a previous queue should close on the first poll.
+  mock[other]='stale';await w.browserPulse();
+  assert.deepEqual(sent.at(-1),{action:'end',task:other});
+  assert(!mock[other]);
+  assert.equal(preview(),first,'Removing an unrelated window should not reset an existing preview');
+  w.move('demo-1',4);
+  const parked=JSON.parse(read(queue)).roles.find(r=>r.company==='Example 1').task_id;
   mock[parked]='stale';await w.browserPulse();
   assert.equal(w.document.querySelectorAll('.browserGrid .browserRow').length,2);
   assert.equal(preview(),first,'An unrelated window should not reset an existing preview');
-  delete mock[parked];await w.browserPulse();
+  delete mock[parked];w.move('demo-1',0);await w.browserPulse();
   assert.equal(w.document.querySelectorAll('.browserGrid .browserRow').length,1);
   let finish;
   nextPreview=()=>new Promise(resolve=>{finish=resolve});
@@ -229,7 +236,7 @@ const call=(name,args={},fail=false)=>{
   await new Promise(resolve=>setTimeout(resolve,0));
   assert.equal(mock[task_id],'manual');
   assert.deepEqual(sent.at(-1),{task:task_id,action:'show'});
-  requests.push({action:'prepare',task:task_id});await w.browserPulse();assert.equal(sent.length,2);
+  requests.push({action:'prepare',task:task_id});await w.browserPulse();assert.equal(sent.length,3);
   w.browserPanel();
   await chooseOperation('Park');
   assert.deepEqual(sent.at(-1),{task:task_id,action:'park'});

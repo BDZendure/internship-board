@@ -78,6 +78,7 @@ function normalize(v){
   return Number.isFinite(+guessed)?timestamp(guessed):timestamp(new Date(feed.date))
 }
 function warn(msg){$('warning').hidden=false;$('warning').textContent=msg;$('storage').textContent='Session only'}
+let boardReadFailed=false;
 function read(){
   let model={cards:{},custom:[],selected:null};
   try{
@@ -91,10 +92,11 @@ function read(){
         }
         return parsed
       }
+      boardReadFailed=true
     }
     const older=JSON.parse(localStorage.getItem(oldKey)||'{}');
     for(const j of feed.jobs)if([1,2,3].includes(older[j.id]))model.cards[j.id]={lane:older[j.id]};
-  }catch{warn('Local storage is unavailable. Changes will last only for this session.')}
+  }catch{boardReadFailed=true;warn('Local storage is unavailable. Changes will last only for this session.')}
   return model;
 }
 let state=read(), chosen=state.selected, undoStack=[], timer, pending=null, drag=null;
@@ -171,7 +173,7 @@ function move(id,to,{checked=false,ontoTab=false}={}){
   if(s.task&&j.lane===QUEUE&&to!==2&&!checked){
     popup('Remove from Queue?');
     showTaskTitle(j);
-    item(content,'p','','This stops progress tracking here. Stop any active task in the chat first.');
+    item(content,'p','',browserBridge&&localQueue?'This stops tracking and closes the local application window. Unsaved form entries may be lost.':'This stops progress tracking here. Stop any active task in the chat first.');
     const tail=item(content,'div','buttons alignEnd');
     button(tail,'Keep in Queue',()=>modal.close());
     button(tail,'Move to '+lanes[to],()=>{modal.close();move(id,to,{checked:true,ontoTab})},null,'primary');return
@@ -872,7 +874,7 @@ function handoff(focus){
     'Update your queue, then ask GPT to prepare it in the Mac app. Open Local browser with ⌘B to review each draft.':
     'Enable Local queue (MCP) in Settings → Board for background preparation. You can still open listings in the Mac app or export your selection.');
   else item(base,'p','',localQueue?'A connected assistant can read Queue through MCP. Ask it to prepare your applications and pause for review.':'Pick roles for ChatGPT to prepare in its browser. It will pause for your review before submitting each application.');
-  if(ordered.some(j=>j.lane===QUEUE))item(base,'p','muted','Unchecked queued roles return to Saved when you update the selection.');
+  if(ordered.some(j=>j.lane===QUEUE))item(base,'p','muted',browserBridge&&localQueue?'Unchecked roles return to Saved and their local windows close when you update the queue.':'Unchecked queued roles return to Saved when you update the selection.');
   const title=item(base,'div','queueTitle');
   const count=item(title,'strong');count.setAttribute('aria-live','polite');
   const clear=button(title,'Clear selection',()=>{for(const row of rows)row.check.checked=false;update()},null,'quiet');
@@ -1039,7 +1041,7 @@ function track(j){
   const actions=item(content,'div','buttons');button(actions,'Needs input',()=>setStage('blocked'));button(actions,'Ready to review',()=>setStage('review'));
   if(task.state==='draft')button(actions,'Edit queue',()=>handoff(j));
   item(content,'p','section','Did the employer confirm receipt?');
-  item(content,'p','muted',universalBrowser?'Only mark Applied after confirmation. To stop a live session, press ⌘B, click the company name and choose End session.':'Only mark Applied after confirmation. Removing tracking cannot cancel a browser task. Stop it in ChatGPT first.');
+  item(content,'p','muted',browserBridge&&localQueue?'Only mark Applied after confirmation. Moving this role out of Queue closes its local window.':'Only mark Applied after confirmation. Removing tracking cannot cancel a browser task. Stop it in ChatGPT first.');
   const bottom=item(content,'div','buttons alignEnd');
   button(bottom,'Move to Saved',()=>{modal.close();move(j.id,1,{checked:true})});
   button(bottom,'Confirmed applied',()=>{modal.close();move(j.id,2,{checked:true})},'check','primary')

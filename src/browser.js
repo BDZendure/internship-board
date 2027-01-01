@@ -224,7 +224,7 @@ function browserPanel(){
     item(panel,'p','muted browserHelp',share.profile?'Forms pause for verification or review. Employers may receive filled details before you submit.':'Autofill profile sharing is off. You can still open forms manually.')
   }
   item(panel,'div','browserList');
-  item(panel,'p','muted browserHelp','Close a portal to park it. Hide Internships with ⌘H to keep drafts open. Quitting closes all forms.');
+  item(panel,'p','muted browserHelp','Close a window to park it. Moving a role out of Queue ends its session and may discard unsaved edits. Hide Internships with ⌘H to keep drafts open.');
   drawBrowser()
 }
 function drawBrowser(){
@@ -285,9 +285,22 @@ window.browserPulse=async function(){
   if(!browserBridge||browserPolling)return;
   browserPolling=true;
   try{
-    const rows=browserRows(lastMirror);
+    const snapshot=lastMirror,rows=browserRows(snapshot);
     const active=Object.fromEntries(rows.map(r=>[r.task_id,r.binding]));
     const {sessions,requests}=await browserSend({action:'poll',board:feed.boardId,active});
+    // Only a saved queue can retire a task. Sharing off, storage failures and
+    // a changed profile on a still-queued task must leave its draft intact.
+    for(const task of Object.keys(sessions)){
+      if(!localQueue||boardReadFailed||!snapshot||snapshot!==lastMirror)break;
+      if(Object.hasOwn(active,task)||browserPending.has(task))continue;
+      browserPending.add(task);
+      try{
+        await browserSend({action:'end',task});
+        delete sessions[task]
+      }catch{
+        // A native dialog can block closing. Retry on the next poll.
+      }finally{browserPending.delete(task)}
+    }
     if(Object.keys(sessions).length!==Object.keys(browserLive).length||
        Object.entries(sessions).some(([task,phase])=>browserLive[task]!==phase)){
       browserLive=sessions;
