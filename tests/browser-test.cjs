@@ -74,7 +74,7 @@ const call=(name,args={},fail=false)=>{
   return fail?null:JSON.parse(result.content[0].text)
 };
 (async()=>{try{
-  for(const f of ['queue_mcp.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(__dirname,'preview',f),path.join(folder,f));
+  for(const f of ['queue_mcp.py','public_url.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(__dirname,'preview',f),path.join(folder,f));
   w=new JSDOM(read(path.join(folder,'Internships.html')),{url:'https://board.example/',runScripts:'dangerously',beforeParse(win){
     win.internshipsMac=true;win.structuredClone=structuredClone;win.TextEncoder=TextEncoder;win.indexedDB=indexedDB;
     Object.defineProperty(win.document,'hidden',{writable:true,value:false});

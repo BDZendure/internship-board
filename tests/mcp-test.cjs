@@ -38,7 +38,7 @@ function open(){
   w=dom.window
 }
 (async()=>{try{
-  for(const f of ['queue_mcp.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(src,f),path.join(tmp,f));
+  for(const f of ['queue_mcp.py','public_url.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(src,f),path.join(tmp,f));
   fs.copyFileSync(path.join(src,'open_materials.cjs'),path.join(tmp,'open_materials.cjs'));
   fs.cpSync(path.join(src,'Application materials'),path.join(tmp,'Application materials'),{recursive:true});
   const [init,catalog,missing]=send({method:'initialize',params:{protocolVersion:'2025-06-18'}},

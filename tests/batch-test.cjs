@@ -3,7 +3,7 @@ const {execFileSync}=require('node:child_process'),{JSDOM}=require('jsdom');
 const temp=fs.mkdtempSync(path.join(__dirname,'batch-')),src=path.join(__dirname,'preview');
 let w;
 (async()=>{try{
-  for(const f of ['queue_mcp.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(src,f),path.join(temp,f));
+  for(const f of ['queue_mcp.py','public_url.py','board_status.py','read_queue.py','Internships.html'])fs.copyFileSync(path.join(src,f),path.join(temp,f));
   const html=fs.readFileSync(path.join(temp,'Internships.html'),'utf8');
   const board=JSON.parse(html.split('<script id="listings" type="application/json">')[1].split('</script>')[0]).boardId;
   const ids=['a','b','c','d'].map(c=>c.repeat(32));

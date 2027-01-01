@@ -14,9 +14,9 @@ import shutil
 import subprocess
 import stat
 import sys
-from urllib.parse import urlsplit
 
 from board_status import TASK, STEPS, BLOCKERS, record_locked, write_atomic
+from public_url import public_application
 from read_queue import section
 
 ROOT = Path(__file__).resolve().parent
@@ -154,23 +154,6 @@ def browser_live(root, board):
 
 
 ACCOUNT_ACTIONS = ('sign_in', 'create_account')
-
-
-def public_application(link):
-    """Validate the public, board-supplied link before returning or routing it."""
-    if (not isinstance(link, str) or not link.startswith('https://') or len(link) > 8192
-            or re.search(r'[\s\\\x00-\x1f\x7f]', link)):
-        return False
-    try:
-        parts = urlsplit(link)
-        host = parts.hostname
-        if (not host or len(host) > 253 or parts.username is not None or parts.password is not None
-                or parts.port not in (None, 443) or parts.netloc.lower() not in (host, host + ':443')):
-            return False
-    except ValueError:
-        return False
-    return bool(re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})', host)
-                and not re.search(r'(?:^|[.])(?:localhost|local|internal|home[.]arpa)$', host))
 
 
 def universal_browser(live):

@@ -67,7 +67,7 @@ def build(folder, initial=None):
         rubric = folder / 'Ranking.md'
         if not rubric.exists():
             write_atomic(rubric, (ROOT / 'config/Ranking.md').read_text(encoding='utf-8'))
-        for name in ('employer_links.py', 'sync.py', 'review.py', 'eligibility.py', 'read_queue.py', 'open_materials.cjs', 'board_status.py', 'queue_mcp.py', 'Browser.md'):
+        for name in ('public_url.py', 'employer_links.py', 'link_review.py', 'sync.py', 'review.py', 'eligibility.py', 'read_queue.py', 'open_materials.cjs', 'board_status.py', 'queue_mcp.py', 'Browser.md'):
             write_atomic(folder / name, (ROOT / 'helpers' / name).read_text(encoding='utf-8'))
         write_atomic(board, html, previous)
         publish(board, html, reports)
