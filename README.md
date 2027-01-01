@@ -7,7 +7,7 @@ Track U.S. internships from [Intern List](https://www.intern-list.com/) on your 
 | What you want to do | Where to start |
 | --- | --- |
 | Sort listings and track applications | Mac app or standalone HTML board |
-| Match a résumé and address to each posting | [Location profiles](#location-profiles) |
+| Match a résumé by role and location | [Location profiles](#location-profiles) |
 | Rank listings with GPT at 10 a.m. | [Daily refresh](#daily-refresh) in a local Codex chat |
 | Let an assistant read the queue and record progress | Mac app with the [local MCP server](#mac-app-with-local-mcp) |
 | Prepare forms using shared materials | A browser-enabled assistant and the [application guide](helpers/Browser.md) |
@@ -62,7 +62,15 @@ Open **Documents** to manage application materials. The board opens on **Résum�
 
 For one résumé, click **Choose PDF** or drop a PDF up to 10 MB onto the card. The board saves a local copy. Text extraction is a separate action in [Autofill profile](#autofill-profile). If the copy stalls, the board lets you retry after 20 seconds. For a cloud-only file, download it in Finder first.
 
-**Documents → Résumés → Transcript** stores a separate PDF up to 10 MB for all locations. Choose or drop a file, then download, replace or remove it here. To use it in the Mac browser, enable **Settings → Board → Transcript PDF**. This option starts off and is independent of résumé sharing. Only availability is reported to MCP. The PDF stays out of backups, queue exports and the shared profile.
+**Documents → Résumés → Transcript** stores one shared PDF up to 10 MB for all résumé types and locations. Choose or drop a file, then download, replace or remove it here. To use it in the Mac browser, enable **Settings → Board → Transcript PDF**. This option starts off and is independent of résumé sharing. Only availability is reported to MCP. The PDF stays out of backups, queue exports and the shared profile.
+
+#### Résumé types
+
+In **Documents → Résumés**, your existing files are **General SWE**. Choose **Add type → Use AI / ML preset → Save type** or enter a custom name and comma-separated keywords. Select a type to upload its PDFs. The counter shows how many location slots have files. **Edit type** lets you rename the type, adjust its keywords or remove it and its PDFs.
+
+The board matches whole words and phrases in the job title, ignoring capitalization and separators such as hyphens. The longest matching phrase wins, with ties going to the first type you added. A type with no keywords is manual only. Unmatched titles use General SWE.
+
+With two linked cities, General SWE and AI / ML each have an Austin PDF and a Los Angeles PDF. An AI role in Dallas uses the Austin AI / ML PDF. A general software role in Seattle uses the Los Angeles General SWE PDF. The address follows the city alone.
 
 #### Location profiles
 
@@ -80,7 +88,7 @@ The board checks the posting location for state names, postal abbreviations and 
 | Seattle, WA | Los Angeles, CA |
 | Remote with no state listed, or location unknown | Los Angeles, CA |
 
-Expand a **Queue** card to check its **Application profile** and PDF. Choose a city to override that posting alone. Select **Automatic** to restore matching. **Résumé needed** means the selected profile has no PDF. Add the file in Documents before requesting an upload.
+Expand a **Queue** card to check its **Application profile**, **Résumé type** and PDF. Override the city or type independently for that posting. Select **Automatic** to restore matching. **Résumé needed** means the selected combination has no PDF. Upload it in Documents or explicitly choose another type. The board never substitutes a different PDF for a missing match.
 
 The selection controls both the address and the PDF for that task. Enable profile and résumé sharing separately in **Settings → Board**. After changing a selection, recheck any fields or files already entered on the employer’s site and recreate any downloaded batch.
 
@@ -200,7 +208,7 @@ Move a card to **Queue** and ask a local assistant to read it. There is no file 
 
 | Tool | Purpose |
 | --- | --- |
-| `list_queue` | Lists queued roles, IDs, posting details, priority and status. Linked profiles add the selected city and résumé availability when shared. |
+| `list_queue` | Lists queued roles, IDs, posting details, priority and status. Shared profiles can include the selected city. Résumé sharing reports availability and the matched type when configured. |
 | `get_application_details` | Reads a current task, its saved application link when available, progress and selected profile data. Request `sections: []` for the posting alone. Defaults to shared `personal`, `experience` and `education`. Request `employment` or `demographics` separately. |
 | `check_application_history` | Flags matching links or employer and title pairs in Applied and Queue. Verify against the actual employer portal. |
 | `search_saved_answers` | Returns up to three keyword matches for a question in `query`. |
@@ -274,7 +282,7 @@ Use this path for a one-time export without enabling ongoing MCP access. A brows
 
 1. Move roles to **Queue**, open **Edit queue**, and check the selected postings. **Use my application materials** includes an encrypted snapshot of the answer library and the PDFs matched to the selected roles. Attaching a PDF to a site requires a separate opt-in. Uploads may reach the employer immediately.
 2. Click **Save queue**. Keep the file in Downloads or place it beside `outputs/Internships.html`. If your selection changes, save the queue again. Only the newest matching file is used, and it expires after 24 hours.
-3. In the prepared conversation, say **prepare my exported queue**. For a batch with linked locations, the helper returns a separate `resume_path` for each pending task. A null path means the matching file is missing. Review the employer, URL, draft, files and outstanding questions. Take over for logins, verification and unsupported uploads. Approve each submission separately.
+3. In the prepared conversation, say **prepare my exported queue**. For a batch with linked locations or role types, the helper returns a separate `resume_path` for each pending task. A null path means the matching file is missing. Review the employer, URL, draft, files and outstanding questions. Take over for logins, verification and unsupported uploads. Approve each submission separately.
 4. A draft or blocker stays in Queue. The [status helper](helpers/board_status.py) moves a card to Applied after the assistant records an employer confirmation. Reopen the board or press ⌘R if a status is stale.
 
 **If the chat has no local access**, leave materials off and use **Copy for chat**. Review the pasted roles and links before sending. You can ask for draft answers even if browser controls are unavailable. In this mode, handle form entry and status changes yourself. A GitHub connection alone cannot access your Mac's private queue.
@@ -349,7 +357,7 @@ A partial refresh saves matches from available categories and reports the failed
 
 - The Mac app stores public posting data and duplicate indicators in plaintext in the owner-only `outputs/.queue-mcp.json`. The optional profile, answer and PDF data in this file are encrypted. A process with access to the local key and the file can read them. Disabling sharing does not recall previous replies or delete staged PDFs. Put only public posting details in those fields. Use Notes for private context. The helper uses standard input/output and opens no network port.
 - Each checkout generates a new board ID and a private queue key. The generated `outputs/` directory is ignored by Git. Keep it private. Do not force-add exports, keys, résumés, or answer files.
-- The Mac app and browser store decisions, notes and materials separately. Use **Settings → Board → Transfer board** to move data between views of the same board. Export from one, then choose the backup in the other. Review the replacement summary first. Backup JSON is **unencrypted**. If you include Documents, the backup contains saved answers, linked cities and both saved PDFs. Street addresses, unit numbers and ZIP codes from the autofill profile stay on the device.
+- The Mac app and browser store decisions, notes and materials separately. Use **Settings → Board → Transfer board** to move data between views of the same board. Export from one, then choose the backup in the other. Review the replacement summary first. Backup JSON is **unencrypted**. If you include Documents, the backup contains saved answers, linked cities, résumé types and all saved résumé PDFs. Street addresses, unit numbers and ZIP codes from the autofill profile stay on the device.
 - When you opt in, the queue encrypts the materials payload. Queue metadata and selected posting information can still be readable. Preparing a batch writes local plaintext copies in a private `outputs/Application materials/Queue-*/` folder. Remove the relevant export and temporary copies when you no longer need them.
 - A different clone starts a separate board. To update an existing install, close the app, run `git pull --ff-only` and rerun `python3 scripts/build.py --mac` in the same checkout. This preserves the board ID, listings, reports, ranking file and key. Do not edit the generated HTML directly.
 

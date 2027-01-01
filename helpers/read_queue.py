@@ -19,6 +19,10 @@ def section(html, name):
         raise ValueError('Unexpected board file')
     return json.loads(html.split(key)[1].split('</script>', 1)[0])
 
+def valid_resume_slot(slot):
+    # Only internal identifiers may become part of an exported filename.
+    return isinstance(slot, str) and bool(re.fullmatch(r'(primary|fallback)(-[a-f0-9]{32})?', slot))
+
 def newest(directories, board):
     prefix = 'Internships-' + board + '-'
     candidates = []
@@ -32,7 +36,7 @@ def newest(directories, board):
     if not candidates:
         raise ValueError('No matching queue in Downloads or beside the board. Use Save queue or Copy for chat.')
     stamp, path = max(candidates)
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 44*1024*1024:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 160*1024*1024:
         raise ValueError('Unexpected queue file')
     obj = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(obj, dict) or obj.get('board') != board or obj.get('created') != stamp:
@@ -62,7 +66,7 @@ def prepare_materials(root, data, pending):
         slots = content['resumes']
         if (not isinstance(routes, dict) or not isinstance(slots, dict)
                 or set(routes) != {r['task'] for r in data['roles']}
-                or not all(k in ('primary','fallback') for k in routes.values())
+                or not all(valid_resume_slot(k) for k in routes.values())
                 or set(routes.values()) != set(slots)):
             raise ValueError('Invalid résumé locations')
     else:

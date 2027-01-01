@@ -33,7 +33,7 @@ function browserRows(snapshot){
     const url=local?(direct&&publicLink(direct)===r.application_url?direct:''):r.application_url;
     const duplicate=r.history.same_link||r.history.same_title||rows.some(other=>other!==r&&
       ((url&&canonical(other.application_url)===canonical(r.application_url))||(normal(other.company)===normal(r.company)&&normal(other.role)===normal(r.role))));
-    const binding=JSON.stringify([url,r.company,r.role,r.location,r.profileOverride||'',duplicate]);
+    const binding=JSON.stringify([url,r.company,r.role,r.location,r.profileOverride||'',duplicate,...(r.resumeOverride?[r.resumeOverride]:[])]);
     const reason=!url?'Direct portal link needed':duplicate?'Possible duplicate':!['draft','preparing'].includes(r.status)?'Check existing progress':'';
     return {...r,url,duplicate,binding,reason}
   })

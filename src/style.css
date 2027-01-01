@@ -570,7 +570,18 @@ dialog.profileDialog{width:min(735px,96vw);padding:0;overflow:hidden;max-height:
  .settingsPanel.screeningDialog .profileBody{height:max(115px,calc(94dvh - 250px))}
 }
 
-/* Location-specific documents */
+/* Résumé types and location profiles */
+.addResumeType{margin-left:auto}
+.typeTabs,.typeSummary{display:flex;align-items:center;gap:7px;margin-bottom:12px}
+.typeTabs{flex-wrap:wrap}
+.typeTabs button{gap:9px;font-size:13px;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.typeTabs button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.typeCount{font-variant-numeric:tabular-nums;font-size:11px;opacity:.8}
+.typeSummary{justify-content:space-between;margin-top:-5px}
+.typeSummary span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.typeSummary button{flex:none;font-size:12px}
+.jobProfile .choiceList+.formLabel{margin-top:10px}
+.profileFile span{overflow-wrap:anywhere}
 .routeNote{margin:0 0 12px;line-height:1.5}
 .regionList{border:var(--border);border-radius:7px}
 .regionEntry{padding:12px}

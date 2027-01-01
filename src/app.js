@@ -636,7 +636,7 @@ function details(card,j){
   drawMoveButtons(item(detail,'div','moveButtons'),j)
 }
 function refresh(land,write=true){
-  if(openMenu?.trigger.id==='applicationProfileButton')dismissMenu();
+  if(openMenu?.trigger.closest('.jobProfile'))dismissMenu();
   unpreview();
   const day=$('day'),v=day.value;day.replaceChildren(new Option('All days',''));
   const fetched=new Set(feed.jobs.map(j=>normalize(j.seen)));
@@ -902,20 +902,20 @@ function handoff(focus){
   libraryTransaction().then(saved=>{
     if(!base.contains(fileInfo))return;
     library=saved;
-    if(saved.regions)for(const {text,job} of rows)item(text,'small','routeCaption',routeCaption(saved,job));
-    const canUse=saved.resume||saved.regionalResume||saved.answers.length;
+    if(saved.regions||saved.resumeTypes?.length)for(const {text,job} of rows)item(text,'small','routeCaption',routeCaption(saved,job));
+    const canUse=resumeCount(saved)||saved.answers.length;
     const missing=!starter.publicKey||!crypto.subtle;
     files.disabled=!canUse||missing;
     fileInfo.textContent=missing?'Keep the Application materials folder beside this board.':canUse?
-      (saved.regions?'Location matching · ':saved.resume?saved.resume.name+' · ':'')+countText(saved.answers.length,'saved answer')+'. Include an encrypted copy in this queue for drafting.' :
+      (saved.resumeTypes?.length?'Résumé matching · ':saved.regions?'Location matching · ':saved.resume?saved.resume.name+' · ':'')+countText(saved.answers.length,'saved answer')+'. Include an encrypted copy in this queue for drafting.' :
       'Open Documents to add a PDF or save an answer.'
   }).catch(()=>{fileInfo.textContent='Local materials unavailable. Check Documents.'});
   const upload=item(base,'label','mode');upload.hidden=true;
   const attach=item(upload,'input');attach.type='checkbox';
   const scope=item(upload,'span');
-  item(scope,'strong','','Try attaching Resume.pdf for me');
+  item(scope,'strong','','Attach the matching résumé for each role');
   item(scope,'span','muted','Sites may receive the PDF immediately. If the upload fails, '+(universalBrowser?'open the application in the Mac app':'open the same tab with ⌘⇧B')+' and attach it yourself.');
-  files.onchange=()=>{upload.hidden=!files.checked||!(library?.resume||library?.regionalResume);if(upload.hidden)attach.checked=false;update()};
+  files.onchange=()=>{upload.hidden=!files.checked||!library||!resumeCount(library);if(upload.hidden)attach.checked=false;update()};
   const how=item(base,'p','muted');
   const bar=item(base,'div','buttons alignEnd');
   const copy=button(bar,'Copy for chat',copyBatch,'copy');
@@ -1005,14 +1005,16 @@ function handoff(focus){
     try{
       let packet=data;
       if(data.files){
-        if(!library||(!library.resume&&!library.regionalResume&&!library.answers.length))throw Error('Select materials in Documents first.');
+        if(!library||(!resumeCount(library)&&!library.answers.length))throw Error('Select materials in Documents first.');
         for(const el of base.querySelectorAll('input,button'))el.disabled=true;
         const current=await libraryTransaction();
         if(current.revision!==library.revision)throw Error('Documents changed. Reopen the queue to use the latest materials.');
         packet={...data,materials:await protectMaterials(data,library)};
         if(!modal.open||!base.contains(save))return
       }
-      saveFile(new Blob([JSON.stringify(packet)],{type:'application/json'}),'Internships-'+data.board+'-'+data.created+'.json')
+      const file=new Blob([JSON.stringify(packet)],{type:'application/json'});
+      if(file.size>160*1024*1024)throw Error('This queue is too large. Select fewer roles or smaller PDFs.');
+      saveFile(file,'Internships-'+data.board+'-'+data.created+'.json')
     }catch(e){
       for(const el of base.querySelectorAll('input,button'))el.disabled=false;
       update();how.textContent=e.message+' Please try saving the queue again.';return
@@ -1079,14 +1081,14 @@ async function queuedResume(url,agentTask){
     if(jobs.length!==1)return false;
     const row=jobs[0];
     if(row.duplicate||agentTask&&(row.task_id!==agentTask||!browserAgentTarget(agentTask,'attach')))return false;
-    return (['draft','preparing','blocked'].includes(row.status)||agentTask&&row.status==='review')&&row.task_id
+    return (['draft','preparing','blocked'].includes(row.status)||agentTask&&row.status==='review')&&
+      JSON.stringify([row.task_id,row.profileOverride,row.resumeOverride])
   };
   const id=match();
   if(!id)return null;
   const library=await libraryTransaction();
   if(id!==match())return null;
-  const key=library.regions?jobRegion(library,portalJob(url)):'fallback';
-  return resumeAt(library,key)?.pdf||null
+  return jobRoute(library,portalJob(url)).pdf?.pdf||null
 }
 async function queuedTranscript(url,agentTask){
   const match=()=>{
@@ -1293,7 +1295,7 @@ window.addEventListener('storage',e=>{if(e.key===key&&e.newValue&&!drag&&!modal.
 $('scan').textContent=!feed.sync?'Set up daily updates':(feed.sync?.warnings.length?'Partial update · ':'Intern List · ')+dateString(timestamp(new Date(feed.sync?.at||feed.date)))+(feed.sync?' · +'+feed.sync.added:'');
 for(const a of areas)a.querySelector('.cards').addEventListener('scroll',()=>{
   if(pending)placeTip();
-  if(openMenu?.trigger.id==='applicationProfileButton')dismissMenu()
+  if(openMenu?.trigger.closest('.jobProfile'))dismissMenu()
 });
 refresh();
 const first=document.querySelector('.ticket.chosen');if(first)reveal(first);

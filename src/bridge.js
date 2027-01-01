@@ -58,7 +58,7 @@ function queueData(){
     const employer=prior.filter(p=>normal(j.company)===normal(p.company));
     const sameLink=prior.some(p=>(url&&publicLink(p.url)===url)||(direct&&direct===directLink(p)));
     const history={same_link:!!sameLink,same_title:employer.some(p=>normal(p.role)===normal(j.role)),employer_count:employer.length};
-    return {history,profileOverride:st.profileOverride,application_url:publicLink(direct),task_id:st.task?.id||st.queueId,company:j.company,role:j.role,location:j.location||'',
+    return {history,profileOverride:st.profileOverride,resumeOverride:st.resumeOverride,application_url:publicLink(direct),task_id:st.task?.id||st.queueId,company:j.company,role:j.role,location:j.location||'',
       priority:tiers[j.tier]||'Maybe',url,status:st.task?.state||'draft',sequence:st.task?.sequence||0}
   });
   return JSON.stringify({version:1,board:feed.boardId,roles})
@@ -104,17 +104,18 @@ async function sharedDetails(snapshot){
   if(share.answers&&docs?.answers?.length){
     details.answers=docs.answers.map(r=>pick(r,'question answer source'));envelope.answers=true
   }
-  if(docs?.regions&&(share.resume||share.profile)){
-    const {routes,resumes}=regionalFiles(docs,snapshot.roles);
+  if((share.profile&&docs?.regions)||(share.resume&&needsResumeRoutes(docs,snapshot.roles))){
+    const {routes,resumes,regions,labels}=regionalFiles(docs,snapshot.roles);
     details.routes=routes;
     if(share.resume){
       details.resumes=resumes;
+      if(docs.resumeTypes?.length){details.resumeTypes=labels;envelope.typed_resumes=true}
       envelope.resume_tasks=Object.keys(routes).filter(id=>!!resumes[routes[id]]);
       envelope.resume=envelope.resume_tasks.length>0
     }
-    if(share.profile){
+    if(share.profile&&docs.regions){
       envelope.linked_profiles=true;
-      details.addresses=Object.fromEntries(Object.keys(resumes).map(k=>[k,regionalAddress(data,docs.regions[k])]));
+      details.addresses=Object.fromEntries([...regions].map(k=>[k,regionalAddress(data,docs.regions[k])]));
       for(const field of ['street','unit','postalCode','city','state','country'])delete details.personal[field]
     }
   }else if(share.resume&&docs?.resume?.pdf){details.resume=docs.resume.pdf;envelope.resume=true}
@@ -184,7 +185,7 @@ function mirrorSettings(base){
   const voluntary=choice(optional,'shareDemographics','Voluntary disclosures','Lets the assistant read saved demographic answers for queued roles. Set automatic use in Screening defaults.',share.demographics);
   const answers=choice(options,'shareAnswers','Saved answers','Search your answer library for a queued application.',share.answers);
   const files=item(options,'div','mcpOptional');
-  const resume=choice(files,'shareResume','Résumé PDF','Use the matching saved PDF for each queued application. Attach résumé can upload it directly on supported forms.',share.resume);
+  const resume=choice(files,'shareResume','Résumé PDF','Use the PDF matched to each queued role and location. Attach résumé can upload it directly on supported forms.',share.resume);
   const transcript=choice(files,'shareTranscript','Transcript PDF','Let the Mac browser attach your saved transcript to queued applications. Assistants can see whether it’s available.',!!share.transcript);
   const sync=item(options,'div','muted');sync.id='mcpSync';sync.setAttribute('role','status');
   function paint(){

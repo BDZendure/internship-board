@@ -17,7 +17,7 @@ import sys
 
 from board_status import TASK, STEPS, BLOCKERS, record_locked, write_atomic
 from public_url import public_application
-from read_queue import section
+from read_queue import section, valid_resume_slot
 
 ROOT = Path(__file__).resolve().parent
 GUIDANCE = (
@@ -247,7 +247,7 @@ FORM = tool('application_form', 'Operate a hidden live application only for a re
             'by inspecting again before any separate advance. Other consents, attestations and submission stay manual. '
             'When inspect offers disabilityIdentity, call fill_disability_identity with only task_id and session '
             'to fill the saved full name and local date on a disability form. Inspect again. Never sign. '
-            'If outside, have the user check the destination and allow autofill in the Mac app. '
+            'If outside, report the missing direct application link or changed posting. Never fill an intermediary. '
             'Use options with the field ID and optional search value, then fill one blank field with an exact option '
             'or an authorized answer. Attach uses the shared résumé. Use attach_transcript only for a requested '
             'transcript when transcript_available and transcript_attachment are true. Inspect again. Handoff for review or input. '
@@ -528,11 +528,15 @@ def profile_fields(section_name, value):
             or (k == 'current' and isinstance(value.get(k), bool))}
 
 
+def resume_slot(data, task_id):
+    slot = data['routes'].get(task_id)
+    if not valid_resume_slot(slot):
+        raise ValueError('Missing résumé match. Refresh the Mac board.')
+    return slot
+
+
 def location_key(data, task_id):
-    route = data['routes'].get(task_id)
-    if route not in ('primary', 'fallback'):
-        raise ValueError('Missing location match. Refresh the Mac board.')
-    return route
+    return resume_slot(data, task_id).split('-', 1)[0]
 
 
 def has_resume(envelope, key):
@@ -655,10 +659,14 @@ def application_details(task, snapshot, args, root):
                   resume_available=has_resume(envelope, task['task_id']),
                   transcript_available=snapshot.get('transcript_available') is True,
                   answers_available=envelope.get('answers') is True)
-    if not requested:
+    if not requested and not envelope.get('typed_resumes'):
         return result
     data = shared_data(snapshot,root)
-    if 'personal' in requested and 'routes' in data:
+    if envelope.get('typed_resumes'):
+        result['resume_type'] = data['resumeTypes'][resume_slot(data, task['task_id'])]
+    if not requested:
+        return result
+    if 'personal' in requested and envelope.get('linked_profiles'):
         route = location_key(data, task['task_id'])
         data['personal'].update(data['addresses'][route])
     for name in requested:
@@ -802,11 +810,15 @@ def invoke(name, args, root=ROOT):
             envelope = snapshot.get('details') or {}
             for task in tasks.values():
                 task['transcript_available'] = snapshot.get('transcript_available') is True
-            if envelope.get('linked_profiles') and 'personal' in envelope.get('sections', []):
+            linked = envelope.get('linked_profiles') and 'personal' in envelope.get('sections', [])
+            if linked or envelope.get('typed_resumes'):
                 data = shared_data(snapshot, root)
                 for task_id, task in tasks.items():
-                    address = data['addresses'][location_key(data, task_id)]
-                    task['application_profile'] = address['city'] + ', ' + address['state']
+                    if linked:
+                        address = data['addresses'][location_key(data, task_id)]
+                        task['application_profile'] = address['city'] + ', ' + address['state']
+                    if envelope.get('typed_resumes'):
+                        task['resume_type'] = data['resumeTypes'][resume_slot(data, task_id)]
             if 'resume_tasks' in envelope:
                 for task_id, task in tasks.items():
                     task['resume_available'] = has_resume(envelope, task_id)
@@ -879,9 +891,9 @@ def invoke(name, args, root=ROOT):
                                  ' in Settings > Board and check Documents.')
             data = shared_data(snapshot,root)
             if kind == 'resume':
-                pdf = data['resumes'].get(location_key(data, key)) if 'routes' in data else data.get('resume')
+                pdf = data['resumes'].get(resume_slot(data, key)) if 'routes' in data else data.get('resume')
                 if not isinstance(pdf, str):
-                    raise ValueError('Add the matching résumé in Documents for this job location.')
+                    raise ValueError('Add the matching résumé in Documents for this role and location.')
                 return resume_file(snapshot['board'], key, pdf)
             query = args['query']
             if not isinstance(query,str) or not query.strip() or len(query)>1000:

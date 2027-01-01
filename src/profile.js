@@ -394,10 +394,11 @@ async function openProfile(section){
     try{
       const lib=await libraryTransaction();
       if(!text.isConnected)return;
-      for(const key of lib.regions?regionKeys:['fallback']){
-        const resume=resumeAt(lib,key);
+      for(const type of resumeTypes(lib))for(const key of lib.regions?regionKeys:['fallback']){
+        const resume=resumeAt(lib,key,type.id);
         if(!resume)continue;
-        const load=button(null,lib.regions?'Use '+cityLabel(lib.regions[key])+' PDF':'Use saved PDF',async()=>{
+        const source=[lib.resumeTypes?.length&&type.name,lib.regions&&cityLabel(lib.regions[key])].filter(Boolean).join(' · ');
+        const load=button(null,source?'Use '+source+' PDF':'Use saved PDF',async()=>{
           load.disabled=true;
           try{
             const source=await reader.postMessage(resume.pdf);

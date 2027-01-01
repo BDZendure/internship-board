@@ -1,4 +1,4 @@
-// The existing résumé is always the default. Only an explicit match selects the second PDF.
+// Location and job title independently select a résumé. The address only follows location.
 const presetRegions=null;
 const states=Object.fromEntries('AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|DC District of Columbia|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming'.split('|').map(s=>[s.slice(0,2),s.slice(3)]));
 const regionKeys=['primary','fallback'];
@@ -29,7 +29,41 @@ function selectedRegion(pair,location,override){
 function jobRegion(lib,job){
   return selectedRegion(lib.regions,job.location,cardFor(job.id).profileOverride)
 }
-function resumeAt(lib,key){return key==='primary'?lib.regionalResume:lib.resume}
+const generalResume={id:'general',name:'General SWE'};
+const aiKeywords='AI, ML, machine learning, artificial intelligence, deep learning, LLM, LLMs, large language model, large language models, NLP, natural language processing, computer vision, generative AI, GenAI, agentic AI, MLOps, AI infrastructure, reinforcement learning';
+const resumeTypes=lib=>[generalResume,...(lib.resumeTypes||[])];
+const typeLabel=(lib,id)=>resumeTypes(lib).find(t=>t.id===id)?.name||'Missing type';
+const titleWords=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu,' ').trim();
+function matchResumeType(lib,title){
+  const words=' '+titleWords(title)+' ';
+  let best=generalResume.id,length=0;
+  for(const type of lib.resumeTypes||[]){
+    for(const keyword of type.keywords){
+      const phrase=titleWords(keyword);
+      if(phrase.length>length&&words.includes(' '+phrase+' ')){
+        best=type.id;length=phrase.length
+      }
+    }
+  }
+  return best
+}
+function resumeAt(lib,key,type='general'){
+  if(type==='general')return key==='primary'?lib.regionalResume:lib.resume;
+  return lib.resumeTypes?.find(t=>t.id===type)?.files[key]
+}
+function resumeCount(lib){
+  return resumeTypes(lib).reduce((n,t)=>n+regionKeys.filter(k=>resumeAt(lib,k,t.id)).length,0)
+}
+function resumeRoute(lib,row){
+  const region=selectedRegion(lib.regions,row.location,row.profileOverride);
+  const type=row.resumeOverride||matchResumeType(lib,row.role);
+  const slot=type==='general'?region:region+'-'+type;
+  return {region,type,slot,pdf:resumeAt(lib,region,type)}
+}
+function jobRoute(lib,job){
+  const {profileOverride,resumeOverride}=cardFor(job.id);
+  return resumeRoute(lib,{location:job.location,role:job.role,profileOverride,resumeOverride})
+}
 function regionalAddress(data,region){
   const label=cityLabel(region),p=data.personal;
   const same=p.city?.trim().toLowerCase()===region.city.toLowerCase()&&
@@ -42,17 +76,23 @@ function routedPersonal(data,lib,job){
   return {...data.personal,...regionalAddress(data,lib.regions[jobRegion(lib,job)])}
 }
 function routeCaption(lib,job){
-  const k=jobRegion(lib,job);
-  return cityLabel(lib.regions[k])+' · '+(resumeAt(lib,k)?.name||'Résumé needed')
+  const {region,type,pdf}=jobRoute(lib,job);
+  return [lib.regions&&cityLabel(lib.regions[region]),lib.resumeTypes?.length&&typeLabel(lib,type),
+    pdf?.name||'Résumé needed'].filter(Boolean).join(' · ')
+}
+function needsResumeRoutes(lib,roles){
+  return lib.regions||lib.resumeTypes?.length||roles.some(r=>r.resumeOverride&&r.resumeOverride!=='general')
 }
 function regionalFiles(lib,roles){
-  const resumes={},routes={};
-  for(const role of roles){
-    const key=selectedRegion(lib.regions,role.location,role.profileOverride);
-    routes[role.task_id]=key;
-    resumes[key]=resumeAt(lib,key)?.pdf||null
+  const resumes={},routes={},labels={},regions=new Set();
+  for(const row of roles){
+    const {slot,pdf,region,type}=resumeRoute(lib,row);
+    routes[row.task_id]=slot;
+    resumes[slot]=pdf?.pdf||null;
+    labels[slot]=typeLabel(lib,type);
+    regions.add(region)
   }
-  return {routes,resumes}
+  return {routes,resumes,labels,regions}
 }
 function portalJob(url){
   const matches=all().filter(j=>j.lane===QUEUE&&directLink(j)===url);
@@ -60,31 +100,38 @@ function portalJob(url){
   return matches[0]
 }
 function profileSelector(container,job,lib){
-  const pair=lib.regions;
-  const label=item(container,'label','formLabel','Application profile');
-  const select=item(container,'select');
-  select.id='applicationProfile';select.dataset.profile='true';
-  select.setAttribute('aria-label',label.textContent);
-  label.htmlFor=select.id+'Button';
-  const automatic=cityLabel(pair[routeKey(pair,job.location)]);
-  select.add(new Option('Automatic · '+automatic,''));
-  for(const key of regionKeys)select.add(new Option(cityLabel(pair[key]),key));
-  const card=cardFor(job.id);
-  if(regionKeys.includes(card.profileOverride))select.value=card.profileOverride;
-  dropdown(select);
+  const pair=lib.regions,card=cardFor(job.id);
+  function selector(id,title,automatic,choices,property){
+    const label=item(container,'label','formLabel',title);
+    const select=item(container,'select');
+    select.id=id;select.dataset.profile='true';
+    select.setAttribute('aria-label',title);
+    label.htmlFor=id+'Button';
+    select.add(new Option('Automatic · '+automatic,''));
+    for(const [key,name] of choices)select.add(new Option(name,key));
+    if(card[property])select.value=card[property];
+    dropdown(select);
+    select.addEventListener('change',()=>{
+      if(select.value)card[property]=select.value;
+      else delete card[property];
+      describe();persist()
+    })
+  }
+  if(pair)selector('applicationProfile','Application profile',cityLabel(pair[routeKey(pair,job.location)]),
+    regionKeys.map(key=>[key,cityLabel(pair[key])]),'profileOverride');
+  if(lib.resumeTypes?.length||card.resumeOverride){
+    const types=resumeTypes(lib).map(t=>[t.id,t.name]);
+    if(card.resumeOverride&&!types.some(([id])=>id===card.resumeOverride))types.push([card.resumeOverride,'Missing type']);
+    selector('applicationResume','Résumé type',typeLabel(lib,matchResumeType(lib,job.role)),types,'resumeOverride')
+  }
   const note=item(container,'div','profileFile');
   note.setAttribute('aria-live','polite');
   function describe(){
-    const pdf=resumeAt(lib,jobRegion(lib,job));
+    const {pdf,type}=jobRoute(lib,job);
     note.replaceChildren(icon('document'));
     item(note,'span','',pdf?pdf.name:'Résumé needed');
-    if(!pdf)button(note,'Documents',documents,null,'quiet')
+    if(!pdf)button(note,'Documents',()=>documents(type),null,'quiet')
   }
-  select.addEventListener('change',()=>{
-    if(select.value)card.profileOverride=select.value;
-    else delete card.profileOverride;
-    describe();persist()
-  });
   describe()
 }
 async function showJobProfile(container,job){
@@ -92,7 +139,7 @@ async function showJobProfile(container,job){
     const lib=await libraryTransaction();
     if(!container.isConnected)return;
     container.replaceChildren();
-    if(lib.regions)profileSelector(container,job,lib)
+    if(lib.regions||lib.resumeTypes?.length||cardFor(job.id).resumeOverride)profileSelector(container,job,lib)
   }catch{if(container.isConnected)container.textContent='Documents unavailable'}
 }
 function editRegions(base,lib,reset,commit,errorLine){
@@ -119,7 +166,7 @@ function editRegions(base,lib,reset,commit,errorLine){
   button(bar,'Save locations',()=>{
     const regions=Object.fromEntries(regionKeys.map(k=>[k,{city:inputs[k].c.value.trim(),state:inputs[k].s.value}]));
     if(!validRegions(regions)){err.textContent='Enter both cities and choose two different states.';return}
-    if(pair&&regionKeys.some(k=>resumeAt(lib,k)&&cityLabel(pair[k])!==cityLabel(regions[k]))&&!confirm('Keep the current PDFs assigned to the new cities? Check both documents after saving.'))return;
+    if(pair&&regionKeys.some(k=>resumeTypes(lib).some(t=>resumeAt(lib,k,t.id))&&cityLabel(pair[k])!==cityLabel(regions[k]))&&!confirm('Keep the current PDFs assigned to the new cities? Check every résumé type after saving.'))return;
     commit({regions},err,'Locations saved.')
   },'check','primary').id='saveLocations'
 }

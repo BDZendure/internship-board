@@ -102,9 +102,13 @@ function saveFile(blob,name){
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
 }
 function protectMaterials(data,lib){
-  if(lib.regions){
+  if(needsResumeRoutes(lib,data.roles.map(r=>cardFor(r.job)))){
     const jobs=new Map(all().map(job=>[job.id,job]));
-    const roles=data.roles.map(r=>({task_id:r.task,profileOverride:cardFor(r.job).profileOverride,location:r.listing?.location??jobs.get(r.job)?.location}));
+    const roles=data.roles.map(r=>{
+      const job=r.listing||jobs.get(r.job);
+      const {profileOverride,resumeOverride}=cardFor(r.job);
+      return {task_id:r.task,profileOverride,resumeOverride,role:job?.role,location:job?.location}
+    });
     const {routes,resumes}=regionalFiles(lib,roles);
     if(data.attach&&Object.values(resumes).some(pdf=>!pdf))throw Error('Add the missing PDF in Documents before attaching résumés.');
     if(!lib.answers.length&&!Object.values(resumes).some(Boolean))throw Error('Add a matching PDF or saved answers in Documents.');
@@ -121,7 +125,7 @@ async function protectSnapshot(data,snapshot){
   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(JSON.stringify(data))},aes,enc.encode(JSON.stringify(snapshot)));
   return {key:toBase64(new Uint8Array(wrapped)),iv:toBase64(iv),body:toBase64(new Uint8Array(cipher))}
 }
-async function documents(){
+async function documents(selectedType='general'){
   const base=popup('Documents');modal.classList.add('preferences');
   const busy=item(base,'p','muted','Loading your materials…');
   let lib,transcript;
@@ -129,6 +133,7 @@ async function documents(){
     busy.textContent='Local storage is unavailable. Reopen the board with local data enabled.';return
   }
   if(!modal.open||!base.contains(busy))return;
+  if(!resumeTypes(lib).some(t=>t.id===selectedType))selectedType='general';
   let query='',saving=false,scroll=0,active='resumes';
   function reset(title){
     canLeave=null;base.replaceChildren();modal.scrollTop=0;$('modalTitle').textContent=title
@@ -136,7 +141,7 @@ async function documents(){
   function errorLine(container=base){
     const message=item(container,'div','prefError');message.setAttribute('role','alert');return message
   }
-  async function commit(change,feedback,message){
+  async function commit(change,feedback,message,afterSave){
     if(saving)return;
     saving=true;
     const buttons=[...modal.querySelectorAll('button:not(:disabled)')];
@@ -147,6 +152,7 @@ async function documents(){
         transcript=await transcriptTransaction({revision:transcript.revision,file:change.transcript})
       }else{
         lib=await libraryTransaction({...lib,...change});
+        afterSave?.();
         const panel=document.querySelector('.ticket.chosen .jobProfile'),job=current();
         if(panel&&job)showJobProfile(panel,job)
       }
@@ -200,7 +206,72 @@ async function documents(){
     }
     select(active)
   }
+  function editResumeType(type){
+    reset(type?'Edit résumé type':'Add résumé type');
+    item(base,'p','muted','Each type has its own PDF for every location. General SWE covers all other roles.');
+    const name=field('Type name',type?.name);
+    name.id='resumeTypeName';name.placeholder='e.g. AI / ML, Backend or Quant';name.maxLength=40;
+    const words=field('Job title keywords',type?.keywords.join(', '),3);
+    words.id='resumeKeywords';words.placeholder='e.g. backend, back end, distributed systems';words.maxLength=600;
+    item(base,'p','muted','Separate words or phrases with commas. The longest matching phrase wins. Leave blank to choose this type manually in Queue.');
+    if(!type)button(base,'Use AI / ML preset',()=>{
+      name.value='AI / ML';words.value=aiKeywords;name.focus()
+    },'bolt','quiet').id='aiPreset';
+    const initial=[name.value,words.value];
+    canLeave=()=>name.value===initial[0]&&words.value===initial[1]||confirm('Discard unsaved résumé type changes?');
+    const err=errorLine(),bar=item(base,'div','buttons prefActions');
+    if(type)button(bar,'Remove type',()=>{
+      if(!confirm('Remove '+type.name+' and its PDFs? Roles using this type will return to automatic matching.'))return;
+      commit({resumeTypes:lib.resumeTypes.filter(t=>t.id!==type.id)},err,'Résumé type removed.',()=>{
+        selectedType='general';
+        for(const card of [...Object.values(state.cards),...undoStack.map(entry=>entry.prior)]){
+          if(card.resumeOverride===type.id)delete card.resumeOverride
+        }
+        persist()
+      })
+    },null,'quiet removeAnswer').id='removeResumeType';
+    button(bar,'Cancel',()=>{if(canLeave())home()},null,'pushEnd');
+    button(bar,'Save type',()=>{
+      const label=name.value.trim(),keywords=words.value.split(/[,\n]/).map(word=>word.trim()).filter(Boolean);
+      if(!label){err.textContent='Choose a type name.';return}
+      if(resumeTypes(lib).some(t=>t.id!==type?.id&&t.name.toLowerCase()===label.toLowerCase())){
+        err.textContent='This type name is already in use.';return
+      }
+      if(keywords.some(k=>!titleWords(k))){err.textContent='Use a word or phrase for each keyword.';return}
+      const entry={id:type?.id||startTaskId(),name:label,keywords,files:type?.files||{}};
+      const types=type?lib.resumeTypes.map(t=>t.id===type.id?entry:t):[...(lib.resumeTypes||[]),entry];
+      commit({resumeTypes:types},err,'Résumé type saved.',()=>{selectedType=entry.id})
+    },'check','primary').id='saveResumeType';
+    name.focus()
+  }
   function renderResumes(panel){
+    const types=resumeTypes(lib),selected=types.find(t=>t.id===selectedType);
+    const header=item(panel,'div','prefHeading');
+    item(header,'h3','','Résumé type');
+    button(header,'Add type',()=>editResumeType(),'plus','solid addResumeType').id='addResumeType';
+    const tabs=item(panel,'div','typeTabs');
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Résumé type');
+    for(const type of types){
+      const keys=lib.regions?regionKeys:['fallback'];
+      const count=keys.filter(k=>resumeAt(lib,k,type.id)).length;
+      const tab=button(tabs,type.name,()=>{
+        if(selectedType===type.id)return;
+        selectedType=type.id;home();
+        $('resumesPanel').querySelector('.typeTabs [aria-pressed=true]').focus({preventScroll:true})
+      });
+      tab.setAttribute('aria-pressed',String(type.id===selectedType));
+      item(tab,'span','typeCount',count+'/'+keys.length)
+    }
+    if(selected.keywords){
+      const summary=item(panel,'div','typeSummary');
+      const description=selected.keywords.length?'Matches job titles with '+selected.keywords.join(', '):'Choose this type manually in Queue.';
+      const sample=selected.keywords.slice(0,3).join(', ');
+      const text=item(summary,'span','muted',selected.keywords.length>3?
+        'Job title matches · '+sample+' and '+(selected.keywords.length-3)+' more':description);
+      text.title=description;
+      button(summary,'Edit type',()=>editResumeType(selected),'edit','quiet').id='editResumeType'
+    }
+
     const row=item(panel,'div','prefHeading');item(row,'h3','',lib.regions?'Location profiles':'Résumé PDF');
     button(row,'Autofill profile',openProfile,'person','quiet documentProfile');
     button(row,lib.regions?'Edit locations':'Link locations',()=>editRegions(base,lib,reset,commit,errorLine),'pin','quiet').id='editLocations';
@@ -219,21 +290,26 @@ async function documents(){
     }else pdfBox(panel,'fallback');
     const school=item(panel,'section','transcriptEntry');
     item(school,'h3','','Transcript');
-    item(school,'p','muted routeNote','One PDF for all locations. Kept locally and excluded from backups. '+
+    item(school,'p','muted routeNote','One PDF for every résumé type and location. Kept locally and excluded from backups. '+
       (mirror?(share.transcript?'Browser attachment is enabled for queued applications.':'Enable browser attachment in Settings → Board → Transcript PDF.'):'Download it here to attach it when requested.'));
     pdfBox(school,'transcript');
     function pdfBox(container,key){
       const academic=key==='transcript',title=academic?'Transcript':'Résumé',noun=title.toLowerCase();
-      const pdf=academic?transcript.file:resumeAt(lib,key);
-      const property=academic?'transcript':key==='primary'?'regionalResume':'resume';
+      const pdf=academic?transcript.file:resumeAt(lib,key,selectedType);
+      const change=attachment=>{
+        if(academic)return {transcript:attachment};
+        if(selectedType==='general')return {[key==='primary'?'regionalResume':'resume']:attachment};
+        return {resumeTypes:lib.resumeTypes.map(t=>t.id===selectedType?{...t,files:{...t.files,[key]:attachment}}:t)}
+      };
       const file=item(container,'div','resumeBox');file.id=academic?'transcriptPDF':'resume-'+key;file.append(icon('document'));
       const desc=item(file,'div','fileDesc');
       item(desc,'strong','',pdf?pdf.name:'Drop your '+noun+' here');
       item(desc,'span','muted',pdf?Math.max(1,Math.round(pdf.size/1024))+' KB · '+savedHere:'PDF up to 10 MB');
       const fileInput=item(file,'input');fileInput.type='file';fileInput.accept='.pdf,application/pdf';fileInput.hidden=true;fileInput.setAttribute('aria-label',academic?'Transcript PDF':lib.regions?cityLabel(lib.regions[key])+' résumé':'Résumé PDF');
+      if(!academic&&selectedType!=='general')fileInput.setAttribute('aria-label',selected.name+' · '+fileInput.getAttribute('aria-label'));
       if(pdf){
         button(file,'',()=>saveFile(new Blob([fromBase64(pdf.pdf)],{type:'application/pdf'}),pdf.name),'download','quiet','Download '+noun);
-        button(file,'',()=>{if(confirm(academic?'Remove your saved transcript from Documents?':'Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit({[property]:null},err,title+' removed.')},'x','quiet','Remove '+noun)
+        button(file,'',()=>{if(confirm(academic?'Remove your saved transcript from Documents?':'Remove this résumé from Documents? Earlier queue downloads stay unchanged.'))commit(change(null),err,title+' removed.')},'x','quiet','Remove '+noun)
       }
       const caption=pdf?'Replace':'Choose PDF';
       const choose=button(file,caption,()=>{
@@ -250,7 +326,7 @@ async function documents(){
           const attachment=await read();
           if(!attachment||!base.contains(file)||!modal.open)return;
           choose.textContent='Saving…';
-          await commit({[property]:attachment},err,title+' saved.')
+          await commit(change(attachment),err,title+' saved.')
         }catch(error){err.textContent=error?.message||String(error||'Could not copy the PDF. Try a local file.')}
         finally{fileInput.value='';choose.disabled=false;choose.textContent=caption}
       }
@@ -354,4 +430,4 @@ async function documents(){
   }
   home()
 }
-$('documents').onclick=documents;
+$('documents').onclick=()=>documents();
