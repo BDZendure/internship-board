@@ -5,7 +5,7 @@ const samePage=()=>window===window.top && location.origin===expectedOrigin &&
 if(!samePage()||!profile)return 0;
 const visible=e=>e.getClientRects().length&&!e.closest('[hidden],[inert],[aria-hidden=true]')&&
   getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).display!=='none';
-const blocked=()=>[...document.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"],[role="dialog"],iframe[title*="captcha" i]')].some(visible);
+const blocked=()=>verificationReason(visible)||[...document.querySelectorAll('input[type="password"],[role="dialog"]')].some(visible);
 const step=()=>{
   const headings=[...document.querySelectorAll('h1,h2,h3,[role="heading"]')].filter(visible).map(el=>el.textContent.trim());
   const allowed=headings.filter(t=>['My Information','My Experience'].includes(t));

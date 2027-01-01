@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const program=fs.readFileSync('macos/PortalStep.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const program=require('./portal-source.cjs')('PortalStep');
 const url=new URL('https://careers.example.com/posting?jobId=42');
 const form='<label>Email*<input type=email required></label><button>Submit Application</button>';
 function fixture({markup=form,role='Software Intern',expectedHref=url.href}={}){

@@ -1,7 +1,6 @@
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
-const script=fs.readFileSync('macos/PortalAgent.js','utf8');
+const script=require('./portal-source.cjs')('PortalAgent');
 const url='https://job-boards.greenhouse.io/example/jobs/123';
 function fixture(){
   const w=new JSDOM(`

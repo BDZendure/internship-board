@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync('macos/PortalAgent.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('PortalAgent');
 const workday='https://example.wd5.myworkdayjobs.com/en-US/Careers/job/Austin/Software-Intern_J123/apply/applyManually';
 const other='https://careers.example.org/job/123';
 function page(html,url=workday){

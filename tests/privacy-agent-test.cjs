@@ -1,7 +1,6 @@
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
-const script=fs.readFileSync('macos/PortalAgent.js','utf8');
+const script=require('./portal-source.cjs')('PortalAgent');
 const href='https://job-boards.greenhouse.io/example/jobs/123';
 const question='Privacy Policy Acknowledgment*';
 const select='<select id="q" required><option value="">Select</option><option value="private-1">I acknowledge</option><option>No</option></select>';

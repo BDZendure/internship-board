@@ -1,5 +1,5 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync([__dirname+'/../macos/WorkdayLogin.js',__dirname+'/../../macos/WorkdayLogin.js'].find(fs.existsSync),'utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('WorkdayLogin');
 const job=new URL('https://example.wd5.myworkdayjobs.com/en-US/Jobs/job/City/Engineer_REQ-1/apply/applyManually');
 const login={email:'synthetic@example.org',password:'test-only'};
 const missing='No account found with this email address.';

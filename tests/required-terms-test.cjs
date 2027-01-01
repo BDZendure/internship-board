@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync('macos/PortalAgent.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('PortalAgent');
 const workday='https://example.wd5.myworkdayjobs.com/Careers/job/Austin/Engineering-Intern_123/apply';
 const basic='<input id="box" type="checkbox" required>';
 const copy='I agree to the <a href="/terms">Terms and Conditions</a>.';

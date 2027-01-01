@@ -8,11 +8,7 @@ if(!['resume','transcript'].includes(documentKind)||window!==window.top||locatio
    location.origin!==expectedOrigin||location.pathname!==expectedPath||typeof DataTransfer!=='function')return 'skip';
 const visible=el=>el&&el.isConnected&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden=true]')&&
   getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none';
-if([...document.querySelectorAll('input[type=password],input[autocomplete~="one-time-code"],iframe[title*="challenge" i]')].some(visible))return 'skip';
-if([...document.querySelectorAll('iframe[title*="captcha" i],iframe[src*="recaptcha" i],iframe[src*="hcaptcha" i]')].some(frame=>{
-  const h=frame.getBoundingClientRect().height;
-  return visible(frame)&&!(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&h>0&&h<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src))
-}))return 'skip';
+if(verificationReason(visible)||[...document.querySelectorAll('input[type=password]')].some(visible))return 'skip';
 const transcript=documentKind==='transcript';
 const isResume=/(?:^|[^a-z])(?:r[eé]sum[eé]|cv|curriculum vitae)(?:$|[^a-z])/i;
 const isTranscript=/(?:^|[^a-z])transcripts?(?:$|[^a-z])/i;

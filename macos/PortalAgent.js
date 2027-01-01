@@ -25,17 +25,8 @@ const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
 const text=e=>clean(e?.innerText??e?.textContent);
 const norm=s=>clean(s).toLowerCase().replace(/[^a-z0-9+#]/g,'');
 const body=text(document.body);
-// Greenhouse renders the privacy badge even when no challenge is active.
-// A compact iframe alone is insufficient to identify a passive badge.
-const challengeFrame=frame=>{
-  const height=frame.getBoundingClientRect().height;
-  return !(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&
-    height>0&&height<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src))
-};
-if(/security check|verify (?:that )?you(?: are|'re) (?:a )?human|enter (?:a |the )?(?:verification|security) code|verify your (?:identity|email)|confirm your email|are you a robot/i.test(body)||
-   find('input[autocomplete~="one-time-code"],iframe[title*="challenge" i]').length||
-   find('iframe[title*="captcha" i],iframe[src*="recaptcha" i],iframe[src*="hcaptcha" i]').some(challengeFrame))
-  return fail('verification_required','verification');
+const verification=verificationReason(visible);
+if(verification)return fail(verification,'verification');
 if(find('input[type=password],input[autocomplete=current-password],form[data-automation-id="signInFormo"],#authViewTitle').length){
   // A click on a custom Workday button gives no proof the portal got
   // the request. Report only a fixed outcome, never authentication text.
@@ -249,7 +240,8 @@ if(dialogs.length)return fail('open_dialog');
 // No field values, URLs, page text or credentials are returned by the guard.
 if(command.action==='snapshot'){
   if(Object.keys(command).length!==1||typeof expectedHref!=='string'||!here()||
-     find('iframe').some(challengeFrame)||
+     find('iframe').some(frame=>!(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&
+       frame.getBoundingClientRect().height>0&&frame.getBoundingClientRect().height<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src)))||
      find('object,embed,video,canvas,input[autocomplete^="cc-"],[autocomplete~="new-password"]').length||
      find('input,textarea,[contenteditable=true]').some(e=>
        /password|passcode|one.time|verification.code|security.code|\botp\b|\bpin\b|\bssn\b|credit.card|social.security|bank.account/i.test(

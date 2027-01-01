@@ -4,7 +4,7 @@ const {execFileSync}=require('node:child_process');
 const folder=fs.mkdtempSync(path.join(__dirname,'live-'));
 const read=p=>fs.readFileSync(p,'utf8');
 const portal='https://job-boards.greenhouse.io/example/jobs/123';
-const runStep=read('macos/PortalStep.js');
+const runStep=require('./portal-source.cjs')('PortalStep');
 const profile={personal:{firstName:'Jane',lastName:'Doe',email:'test@example.org'}};
 function page(body,workday=false){
   const url=workday?'https://example.wd5.myworkdayjobs.com/jobs/job/123':portal;
@@ -13,7 +13,7 @@ function page(body,workday=false){
   w.HTMLElement.prototype.getClientRects=()=>[1];
   const args={expectedOrigin:w.location.origin,expectedPath:w.location.pathname,company:'Example',role:'Software Intern',workday,
     profile,verified:true,manualClicked:false,applyClicked:false,settled:false};
-  const step=w.Function(...Object.keys(args),'function fillWorkday(){\n'+read('macos/WorkdayProfile.js')+'\n}\n'+runStep);
+  const step=w.Function(...Object.keys(args),'function fillWorkday(){\n'+require('./portal-source.cjs')('WorkdayProfile')+'\n}\n'+runStep);
   return {w,step:options=>step(...Object.values({...args,...options}))}
 }
 for(const [html,phase] of [['Security check','verification'],['Verify your email','verification'],['You have already applied','history'],

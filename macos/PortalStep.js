@@ -11,17 +11,7 @@ const find=s=>[...document.querySelectorAll(s)].filter(visible);
 const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9+#]/g,'');
 const text=(document.body?.innerText||'').trim();
 if(!text)return 'wait';
-// Greenhouse renders the privacy badge even when no challenge is active.
-// A compact iframe alone is insufficient to identify a passive badge.
-const challengeFrame=frame=>{
-  const height=frame.getBoundingClientRect().height;
-  return !(frame.title==='reCAPTCHA'&&frame.closest('.grecaptcha-badge')&&
-    height>0&&height<=60&&!/\/bframe(?:[?#]|$)/i.test(frame.src))
-};
-if(/security check|verify (?:that )?you(?: are|'re) (?:a )?human|enter (?:a |the )?(?:verification|security) code|verify your (?:identity|email)|confirm your email|are you a robot/i.test(text)||
-   find('input[autocomplete~="one-time-code"],iframe[title*="challenge" i]').length||
-   find('iframe[title*="captcha" i],iframe[src*="recaptcha" i],iframe[src*="hcaptcha" i]').some(challengeFrame))
-  return 'verification';
+if(verificationReason(visible))return 'verification';
 if(/you (?:have )?already applied|application (?:received|submitted)|thank you for applying/i.test(text))return 'history';
 if(/job (?:is )?no longer (?:available|open)|position has been filled|application error|access denied/i.test(text))return 'error';
 const accountOnly=typeof accountEntry!=='undefined'&&accountEntry;

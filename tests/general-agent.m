@@ -32,6 +32,7 @@
 @property(nonatomic,copy) NSDictionary *binding;
 @property(nonatomic,copy) NSDictionary *last;
 @property(nonatomic) BOOL blockCapture;
+@property(nonatomic,copy) NSString *verificationReason;
 @property(nonatomic) BOOL hasOnlySecureContent;
 @property(nonatomic,getter=isLoading) BOOL loading;
 @end
@@ -44,7 +45,9 @@
     }else{
         NSAssert([source isEqual:@"PortalAgent"],@"only the isolated form adapter");
         self.last=args;
-        if([args[@"command"][@"action"] isEqual:@"snapshot"]){
+        if(self.verificationReason){
+            done(@{@"status":@"verification",@"reason":self.verificationReason},nil);
+        }else if([args[@"command"][@"action"] isEqual:@"snapshot"]){
             done(@{@"status":@"ok",@"capture":@(!self.blockCapture),@"masks":@[]},nil);
         }else done(@{@"status":@"ok",@"advanced":@YES},nil);
     }
@@ -222,6 +225,15 @@ int main(void) {
                   !page.last&&session.agentID,@"never inspect an intermediate redirect");
         page.URL=[NSURL URLWithString:full];
         NSCAssert([sendCommand(app,intermediate)[@"status"] isEqual:@"ok"]&&page.last,@"verified destination resumes");
+        for(NSString *reason in @[@"verification_frame",@"verification_code",@"verification_prompt",@"untrusted page text"]){
+            page.verificationReason=reason;
+            NSDictionary *result=sendCommand(app,intermediate);
+            NSCAssert([result[@"status"] isEqual:@"verification"]&&!session.agentID,@"active challenge releases control");
+            NSCAssert([reason hasPrefix:@"verification_"]?[result[@"reason"] isEqual:reason]:!result[@"reason"],
+                      @"only known verification reasons leave the browser");
+            session.phase=@"agent";session.agentID=@"active";
+        }
+        page.verificationReason=nil;
         NSMutableDictionary *snapshot=[msg mutableCopy];
         snapshot[@"action"]=@"snapshot";
         snapshot[@"field"]=@"unsafe";

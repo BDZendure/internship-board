@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
-const script=fs.readFileSync('macos/PortalAgent.js','utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('PortalAgent');
 const meta='https://www.metacareers.com/jobs/123456789';
 const lockheed='https://lockheedmartin.eightfold.ai/careers/job/123456789';
 const lazard='https://example.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/LazardStudentCareers/job/6606';

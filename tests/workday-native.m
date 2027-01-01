@@ -114,7 +114,8 @@ int main(int argc,const char *argv[]) {
         CHECK(ready&&[web.URL isEqual:job]);
         session.boardURL=web.URL;session.profileSource=web;session.phase=@"agent";
         session.agentID=@"fixture";session.signInAttempted=YES;
-        NSString *js=[NSString stringWithContentsOfFile:@"macos/WorkdayLogin.js" encoding:NSUTF8StringEncoding error:nil];
+        NSString *guard=[NSString stringWithContentsOfFile:@"macos/Verification.js" encoding:NSUTF8StringEncoding error:nil];
+        NSString *js=[guard stringByAppendingString:[NSString stringWithContentsOfFile:@"macos/WorkdayLogin.js" encoding:NSUTF8StringEncoding error:nil]];
         NSDictionary *login=@{@"email":@"fixture@example.org",@"password":@"fixture-only"};
         NSMutableDictionary *args=[@{@"agentStage":@"prepare",@"operation":@"signin",@"expectedOrigin":origin,
                                      @"expectedPath":path,@"login":NSNull.null} mutableCopy];

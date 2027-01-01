@@ -46,7 +46,8 @@
             }
             if([@[@"signin",@"verification",@"outside",@"history"] containsObject:status]){
                 NSString *reason=value[@"reason"];
-                NSArray *known=@[@"wrong_page",@"check_role",@"verification_required",@"check_history",@"sign_in"];
+                NSArray *known=@[@"wrong_page",@"check_role",@"verification_required",@"verification_code",
+                                 @"verification_frame",@"verification_prompt",@"check_history",@"sign_in"];
                 if(reason&&[known containsObject:reason])[self finishAgent:@{@"status":status,@"reason":reason} pause:status];
                 else [self finishAgent:@{@"status":status} pause:status];
                 return;

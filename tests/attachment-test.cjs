@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict'),{JSDOM}=require('jsdom'),fs=require('node:fs'),path=require('node:path');
-const script=fs.readFileSync(path.join(process.cwd(),'macos/AttachResume.js'),'utf8');
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const script=require('./portal-source.cjs')('AttachResume');
 const pdf=Buffer.from('%PDF-1.4\nFixture only').toString('base64');
 function run(html,route,desired,existing=false){
  const w=new JSDOM(html,{url:'https://jobs.lever.co/acme/abc/apply',runScripts:'outside-only'}).window;
